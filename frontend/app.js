@@ -344,9 +344,9 @@ class KontaApp extends HTMLElement {
               <p id="projection-status" class="feedback" role="status" aria-live="polite"></p>
               <div id="projection-result" hidden>
                 <div class="projection-totals" id="projection-totals"></div>
-                <p class="projection-note">Projection indicative calculée à partir des opérations importées et du budget restant. Les bandes ne représentent pas des dates de paiement.</p>
+                <p class="projection-note">Projection indicative calculée à partir des opérations importées et du budget restant. Les bandes ne représentent pas des dates de paiement. Grille : 200 € ; repères principaux : 1 000 €.</p>
                 <p id="projection-warning" class="projection-note"></p>
-                <div class="projection-chart-wrap"><svg id="projection-chart" viewBox="0 0 900 410" role="img" aria-label="Évolution du solde connu et projection jusqu’à la fin du mois"></svg></div>
+                <div class="projection-chart-wrap"><svg id="projection-chart" role="img" aria-label="Évolution du solde connu et projection jusqu’à la fin du mois"></svg></div>
                 <div class="projection-legend" id="projection-legend" aria-label="Détail des montants restants"></div>
               </div>
             </div>
@@ -883,21 +883,31 @@ class KontaApp extends HTMLElement {
     const expense = projection.bands.filter(band => band.type !== "Income");
     const high = projection.currentBalance + income.reduce((sum, band) => sum + band.amount, 0);
     const low = projection.currentBalance - expense.reduce((sum, band) => sum + band.amount, 0);
-    const values = [...projection.history.map(point => point.balance), projection.projectedBalance, high, low];
-    let min = Math.min(...values), max = Math.max(...values);
-    const padding = Math.max((max - min) * .12, 10);
-    min -= padding;
-    max += padding;
-    const y = value => 320 - (value - min) * 270 / (max - min);
-    for (let index = 0; index <= 4; index++) {
-      const value = min + (max - min) * index / 4;
-      add("line", { x1: 85, x2: 795, y1: y(value), y2: y(value), class: "projection-grid" });
-      add("text", { x: 78, y: y(value) + 4, "text-anchor": "end", class: "projection-axis" }, this.formatCurrency(value));
+    const values = [0, ...projection.history.map(point => point.balance), projection.projectedBalance, high, low];
+    const min = Math.floor(Math.min(...values) / 200) * 200 - 200;
+    const max = Math.ceil(Math.max(...values) / 200) * 200 + 200;
+    const plotHeight = Math.max(600, Math.min(3000, (max - min) / 200 * 18));
+    const bottom = 30 + plotHeight;
+    const y = value => bottom - (value - min) * plotHeight / (max - min);
+    svg.setAttribute("viewBox", `0 0 900 ${bottom + 80}`);
+
+    const defs = add("defs", {});
+    for (const [id, step, className] of [["projection-minor-grid", 200, "projection-grid minor"], ["projection-major-grid", 1000, "projection-grid major"]]) {
+      const height = plotHeight * step / (max - min);
+      const pattern = add("pattern", { id, x: 0, y: y(0), width: 900, height, patternUnits: "userSpaceOnUse" }, undefined, defs);
+      add("line", { x1: 85, x2: 795, y1: 0, y2: 0, class: className }, undefined, pattern);
+      add("rect", { x: 85, y: 30, width: 710, height: plotHeight, fill: `url(#${id})` });
     }
+    const labelStep = Math.ceil(28 / (plotHeight * 1000 / (max - min))) * 1000;
+    for (let value = Math.ceil(min / labelStep) * labelStep; value <= max; value += labelStep) {
+      if (value !== 0) add("text", { x: 78, y: y(value) + 4, "text-anchor": "end", class: "projection-axis" }, this.formatCurrency(value));
+    }
+    add("line", { x1: 85, x2: 795, y1: y(0), y2: y(0), class: "projection-zero" });
+    add("text", { x: 78, y: y(0) + 4, "text-anchor": "end", class: "projection-axis" }, this.formatCurrency(0));
     for (const tick of [...new Set([1, 5, 10, 15, 20, 25, days].filter(value => value <= days))]) {
-      add("text", { x: x(tick), y: 345, "text-anchor": "middle", class: "projection-axis" }, String(tick));
+      add("text", { x: x(tick), y: bottom + 25, "text-anchor": "middle", class: "projection-axis" }, String(tick));
     }
-    add("text", { x: 440, y: 375, "text-anchor": "middle", class: "projection-axis" }, "Jours du mois");
+    add("text", { x: 440, y: bottom + 55, "text-anchor": "middle", class: "projection-axis" }, "Jours du mois");
     const startX = Math.min(x(day), x(days) - 2);
     for (const [bands, direction] of [[income, 1], [expense, -1]]) {
       let level = projection.currentBalance;
@@ -914,8 +924,16 @@ class KontaApp extends HTMLElement {
     }
     const points = projection.history.map(point => `${x(Number(point.date.slice(-2)))},${y(point.balance)}`).join(" ");
     add("polyline", { points, class: "projection-history" });
+    for (const point of projection.history) {
+      if (point.date === projection.today && point.balance === projection.currentBalance) continue;
+      const label = `${this.formatDate(point.date)} : ${this.formatCurrency(point.balance)}`;
+      const marker = add("circle", { cx: x(Number(point.date.slice(-2))), cy: y(point.balance), r: 3, class: "projection-history-point", tabindex: "0", "aria-label": label });
+      add("title", {}, label, marker);
+    }
     add("line", { x1: x(day), y1: y(projection.currentBalance), x2: x(days), y2: y(projection.projectedBalance), class: "projection-forecast" });
-    add("circle", { cx: x(day), cy: y(projection.currentBalance), r: 5, class: "projection-current" });
+    const currentLabel = `${this.formatDate(projection.today)} : ${this.formatCurrency(projection.currentBalance)}`;
+    const current = add("circle", { cx: x(day), cy: y(projection.currentBalance), r: 5, class: "projection-current", tabindex: "0", "aria-label": currentLabel });
+    add("title", {}, currentLabel, current);
     add("text", { x: 790, y: y(projection.projectedBalance) - 8, "text-anchor": "end", class: "projection-end" }, this.formatCurrency(projection.projectedBalance));
     const legend = this.shadowRoot.querySelector("#projection-legend");
     legend.replaceChildren();
@@ -1291,12 +1309,12 @@ class KontaApp extends HTMLElement {
     const nameControls = document.createElement("div");
     nameControls.className = "budget-post-name-controls";
     if (post.isActive) {
-      const handle = this.budgetIconButton({
-        label: `Déplacer ${post.name}. Utilisez les flèches haut et bas pour changer sa position`,
-        title: "Glisser pour déplacer, ou utiliser les flèches haut et bas",
-        dataAttribute: "movePost",
-        paths: ["M8 5h8", "M8 9h8", "M8 13h8", "M8 17h8"]
-      });
+      const handle = document.createElement("button");
+      handle.type = "button";
+      handle.className = "secondary-button icon-button";
+      handle.setAttribute("aria-label", `Déplacer ${post.name}. Utilisez les flèches haut et bas pour changer sa position`);
+      handle.title = "Glisser pour déplacer, ou utiliser les flèches haut et bas";
+      handle.dataset.movePost = "";
       handle.classList.add(
         "budget-drag-handle",
         post.type === "Income" ? "budget-drag-handle-income"

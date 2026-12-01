@@ -106,16 +106,21 @@ h1 { font-size: clamp(28px, 4vw, 40px); letter-spacing: -.03em; line-height: 1.1
 .projection-totals span, .projection-note { color: var(--muted); font-size: 12px; }
 .projection-totals strong { font-size: 22px; overflow-wrap: anywhere; }
 .projection-chart-wrap { overflow-x: auto; }
-.projection-chart-wrap svg { display: block; min-width: 620px; width: 100%; }
-.projection-grid { stroke: var(--line); stroke-width: 1; }
+.projection-chart-wrap svg { display: block; min-width: 900px; width: 100%; }
+.projection-grid.minor { stroke: var(--line-soft); stroke-width: 1; }
+.projection-grid.major { stroke: var(--line); stroke-width: 1; }
+.projection-zero { stroke: var(--muted); stroke-width: 1.5; }
 .projection-axis { fill: var(--muted); font-size: 11px; }
 .projection-band { opacity: .35; stroke: var(--paper); stroke-width: 1; }
 .projection-band.income { fill: var(--positive); }
 .projection-band.expense { fill: var(--coral); }
 .projection-band:focus { opacity: .75; outline: none; }
 .projection-history { fill: none; stroke: var(--ink); stroke-width: 3; }
+.projection-history-point { fill: var(--ink); }
+.projection-history-point:focus { stroke: var(--wine); stroke-width: 3; outline: none; }
 .projection-forecast { stroke: var(--wine); stroke-dasharray: 6 4; stroke-width: 2; }
 .projection-current { fill: #d72e36; stroke: var(--paper); stroke-width: 2; }
+.projection-current:focus { stroke: var(--wine); stroke-width: 3; outline: none; }
 .projection-end { fill: var(--wine-dark); font-size: 12px; font-weight: 700; }
 .projection-legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .projection-legend-item { border-left: 4px solid var(--coral); background: var(--surface-subtle); border-radius: 3px; font-size: 12px; padding: 7px 10px; }
@@ -363,12 +368,13 @@ main[data-current-page="budget"] { max-width: 1560px; }
 .annual-budget-table td:first-child { min-width: 180px; }
 .annual-budget-table td:first-child > input { font-weight: 700; }
 .budget-post-name-controls { align-items: center; display: grid; gap: 6px; grid-template-columns: 28px minmax(0, 1fr); min-width: 0; }
-.secondary-button.budget-drag-handle { background: var(--surface-accent); color: var(--wine-dark); cursor: grab; min-height: 28px; padding: 3px; touch-action: none; width: 28px; }
-.secondary-button.budget-drag-handle-expense:hover { background: #ecd9e0; color: var(--wine-dark); }
-.secondary-button.budget-drag-handle-income { background: var(--positive-soft); color: var(--positive); }
-.secondary-button.budget-drag-handle-income:hover { background: #d7ead8; color: var(--positive); }
-.secondary-button.budget-drag-handle-savings { background: #eeeaf4; color: #66577f; }
-.secondary-button.budget-drag-handle-savings:hover { background: #ddd5e9; color: #514367; }
+.secondary-button.budget-drag-handle,
+.secondary-button.budget-drag-handle:hover { background: transparent; border: 0; cursor: grab; height: 28px; min-height: 28px; padding: 0; touch-action: none; width: 28px; }
+.budget-drag-handle::before { background: var(--coral); border-radius: 50%; content: ""; height: 10px; width: 10px; }
+.budget-drag-handle-income::before { background: var(--positive); }
+.budget-drag-handle-savings::before { background: #8b7aab; }
+.budget-drag-handle:hover::before { opacity: .7; }
+.budget-drag-handle:focus-visible { outline: 2px solid var(--wine); outline-offset: 0; }
 .budget-drag-handle:active { cursor: grabbing; }
 .secondary-button.budget-post-delete { background: #fde9e7; border-color: #efb2ac; color: #b42318; }
 .secondary-button.budget-post-delete:hover { background: #f9d1cc; border-color: #e89a91; color: #8f1b13; }
@@ -408,6 +414,7 @@ main[data-current-page="budget"] { max-width: 1560px; }
 .budget-section-row.savings th { background: #eeeaf4; color: #66577f; }
 .budget-section-row.archived th { background: var(--surface-subtle); color: var(--muted); }
 .annual-budget-table .budget-section-row th { padding: 0; }
+.annual-budget-table .budget-section-row th:has(> .budget-section-toggle[aria-expanded="false"]) { box-shadow: inset 0 -1px rgba(255, 255, 255, .6); }
 .annual-budget-table .budget-section-row.custom th { padding-right: 73px; }
 .budget-section-toggle { align-items: center; background: transparent; color: inherit; display: flex; font: inherit; gap: 8px; letter-spacing: inherit; min-height: 34px; padding: 8px 12px; text-align: left; text-transform: inherit; }
 .budget-section-toggle:hover { background: transparent; color: inherit; text-decoration: underline; }
@@ -563,13 +570,8 @@ main[data-current-page="budget"] { max-width: 1560px; }
 :host([data-theme="dark"]) button:not(.secondary-button):not(.text-button):not(.budget-section-toggle):hover { background: #f0b5c4; }
 :host([data-theme="dark"]) .secondary-button { background: #704052; border: 1px solid #a87587; color: #fff4f7; }
 :host([data-theme="dark"]) .secondary-button:hover { background: #835064; border-color: #ca8da1; color: #ffffff; }
-:host([data-theme="dark"]) .budget-drag-handle,
-:host([data-theme="dark"]) .budget-drag-handle-expense { background: #39242d; border-color: #704052; color: #df9bad; }
-:host([data-theme="dark"]) .budget-drag-handle-expense:hover { background: #4a2d39; border-color: #835064; color: #f0b5c4; }
-:host([data-theme="dark"]) .budget-drag-handle-income { background: #263a2e; border-color: #476b53; color: #b8e3c2; }
-:host([data-theme="dark"]) .budget-drag-handle-income:hover { background: #34523e; border-color: #5a8065; color: #d1f0d7; }
-:host([data-theme="dark"]) .budget-drag-handle-savings { background: #342d3e; border-color: #66577f; color: #c9badd; }
-:host([data-theme="dark"]) .budget-drag-handle-savings:hover { background: #443a53; border-color: #8b7aab; color: #e0d4f1; }
+:host([data-theme="dark"]) .secondary-button.budget-drag-handle,
+:host([data-theme="dark"]) .secondary-button.budget-drag-handle:hover { background: transparent; border: 0; }
 :host([data-theme="dark"]) .budget-section-row.savings th { background: #342d3e; color: #c9badd; }
 :host([data-theme="dark"]) .budget-section-row.custom th { background: #252e47; color: #b6c5ff; }
 :host([data-theme="dark"]) .budget-section-submit { background: #304d91; border-color: #304d91; color: #fff; }
