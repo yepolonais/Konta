@@ -87,7 +87,7 @@ class KontaApp extends HTMLElement {
     window.addEventListener("hashchange", this.handlePageNavigation);
     window.addEventListener("popstate", this.handlePageNavigation);
     this.handleBudgetResize = () => {
-      if (this.currentPage === "budget") this.renderAnnualBudget();
+      this.renderAnnualBudget();
     };
     window.addEventListener("resize", this.handleBudgetResize);
     this.showPage(window.location.hash.slice(1) || "budget");
@@ -156,7 +156,6 @@ class KontaApp extends HTMLElement {
                 <button type="button" class="secondary-button" id="annual-budget-year-next" aria-label="Année suivante">›</button>
               </div>
             </div>
-            <div class="annual-budget-totals" id="annual-budget-totals" aria-live="polite"></div>
             <form class="annual-budget-form" id="annual-budget-form">
               <label>Nom du poste<input id="annual-budget-post-name" maxlength="100" placeholder="Ex. Loyer, salaires, vacances" required></label>
               <label>Type<select id="annual-budget-post-type">
@@ -171,7 +170,7 @@ class KontaApp extends HTMLElement {
               <button type="submit">Ajouter un poste</button>
             </form>
             <form class="budget-section-form" id="budget-section-form">
-              <label>Nom de la section<input id="budget-section-name" maxlength="100" required></label>
+              <label>Nom du groupe<input id="budget-section-name" maxlength="100" required></label>
               <div class="budget-section-post-picker">
                 <span id="budget-section-posts-label">Postes à regrouper</span>
                 <div class="budget-section-multiselect">
@@ -184,7 +183,7 @@ class KontaApp extends HTMLElement {
                     aria-label="Postes à regrouper" hidden></div>
                 </div>
               </div>
-              <button type="submit" class="secondary-button budget-section-submit" id="budget-section-save">Créer une section custom</button>
+              <button type="submit" class="secondary-button budget-section-submit" id="budget-section-save">Créer un groupe</button>
             </form>
             <p class="feedback" id="budget-section-feedback" role="status" aria-live="polite" hidden></p>
             <p class="feedback" id="annual-budget-feedback" role="status" aria-live="polite" hidden></p>
@@ -195,6 +194,7 @@ class KontaApp extends HTMLElement {
                 <tfoot id="annual-budget-foot"></tfoot>
               </table>
             </div>
+            <p class="budget-section-note">* Total partiel : au moins un poste n’a pas de prévision pour la période.</p>
             <p class="empty" id="annual-budget-empty" hidden>Ajoutez vos premiers postes prévisionnels pour construire le budget de l’année.</p>
           </section>
           <section class="panel budget-monthly-panel" id="monthly" data-page="monthly" aria-labelledby="budget-monthly-title" hidden>
@@ -227,6 +227,7 @@ class KontaApp extends HTMLElement {
                   <tbody id="budget-monthly-body"></tbody>
                 </table>
               </div>
+              <p class="budget-section-note">* Total partiel : au moins un poste n’a pas de prévision pour la période.</p>
               <div class="budget-unassigned" id="budget-unassigned" hidden></div>
             </section>
           </section>
@@ -989,7 +990,7 @@ class KontaApp extends HTMLElement {
       (post.isActive && (post.type === "Income" || post.type === "Expense")) || selectedPostIds.has(post.id));
 
     this.shadowRoot.querySelector("#budget-section-save").textContent =
-      section ? "Enregistrer la section" : "Créer une section custom";
+      section ? "Enregistrer le groupe" : "Créer un groupe";
     postOptions.replaceChildren();
     for (const [type, label] of [["Income", "Revenus"], ["Expense", "Dépenses"], ["Savings", "Épargne déjà sélectionnée"]]) {
       const group = posts.filter(post => post.type === type);
@@ -1051,7 +1052,7 @@ class KontaApp extends HTMLElement {
         .map(input => input.value)
     };
     if (!payload.name) {
-      this.setBudgetSectionFeedback("Saisissez un nom pour la section.", true);
+      this.setBudgetSectionFeedback("Saisissez un nom pour le groupe.", true);
       return;
     }
     this.budgetSectionSaving = true;
@@ -1064,7 +1065,7 @@ class KontaApp extends HTMLElement {
         body: JSON.stringify(payload)
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.detail ?? result.title ?? "Impossible d’enregistrer la section.");
+      if (!response.ok) throw new Error(result.detail ?? result.title ?? "Impossible d’enregistrer le groupe.");
       ++this.monthlyRequestId;
       this.budgetSections = [...this.budgetSections.filter(item => item.id !== result.id), result]
         .sort((first, second) => first.name.localeCompare(second.name, "fr"));
@@ -1072,7 +1073,7 @@ class KontaApp extends HTMLElement {
       this.shadowRoot.querySelector("#budget-section-name").value = "";
       this.shadowRoot.querySelectorAll('#budget-section-post-options input[type="checkbox"]')
         .forEach(input => { input.checked = false; });
-      this.setBudgetSectionFeedback("Section enregistrée.");
+      this.setBudgetSectionFeedback("Groupe enregistré.");
       this.renderBudgetSectionForm();
       this.renderAnnualBudget();
       this.renderAnnualBudgetMonth();
@@ -1099,14 +1100,14 @@ class KontaApp extends HTMLElement {
     if (!remove) return;
     const id = remove.dataset.deleteBudgetSection;
     const section = this.budgetSections.find(item => item.id === id);
-    if (!section || !window.confirm(`Supprimer la section « ${section.name} » ? Ses postes retourneront dans leurs sections d’origine.`)) return;
+    if (!section || !window.confirm(`Supprimer le groupe « ${section.name} » ? Ses postes retourneront dans leurs sections d’origine.`)) return;
     const buttons = this.shadowRoot.querySelectorAll(`[data-delete-budget-section="${id}"], [data-edit-budget-section="${id}"]`);
     buttons.forEach(button => { button.disabled = true; });
     try {
       const response = await fetch(`/api/budget-sections/${id}`, { method: "DELETE" });
       if (!response.ok) {
         const problem = response.headers.get("content-type")?.includes("json") ? await response.json() : null;
-        throw new Error(problem?.detail ?? problem?.title ?? "Impossible de supprimer la section.");
+        throw new Error(problem?.detail ?? problem?.title ?? "Impossible de supprimer le groupe.");
       }
       ++this.monthlyRequestId;
       this.budgetSections = this.budgetSections.filter(item => item.id !== id);
@@ -1116,7 +1117,7 @@ class KontaApp extends HTMLElement {
         this.shadowRoot.querySelectorAll('#budget-section-post-options input[type="checkbox"]')
           .forEach(input => { input.checked = false; });
       }
-      this.setBudgetSectionFeedback("Section supprimée.");
+      this.setBudgetSectionFeedback("Groupe supprimé.");
       this.renderBudgetSectionForm();
       this.renderAnnualBudget();
       this.renderAnnualBudgetMonth();
@@ -1193,7 +1194,7 @@ class KontaApp extends HTMLElement {
           const sectionPosts = activePosts.filter(post => section.postIds.includes(post.id));
           const sectionKey = `custom:${section.id}`;
           const expanded = this.annualBudgetSectionExpanded.get(sectionKey) ?? false;
-          body.append(this.budgetSectionHeader(section, months.length + 3, true));
+          body.append(this.annualBudgetSectionHeader(section, sectionPosts, months));
           if (sectionPosts.length === 0) {
             const emptyRow = document.createElement("tr");
             emptyRow.className = "budget-empty-row";
@@ -1203,7 +1204,7 @@ class KontaApp extends HTMLElement {
             this.appendAnnualBudgetSectionRow(body, emptyRow, sectionKey, expanded);
           }
           for (const post of sectionPosts) {
-            const row = this.annualBudgetPostRow(post, months, true);
+            const row = this.annualBudgetPostRow(post, months);
             row.dataset.orderGroup = `${post.type}:${post.type === "Expense" ? post.expenseKind ?? "Variable" : ""}`;
             row.dataset.orderType = post.type;
             if (post.type === "Expense") row.dataset.orderExpenseKind = post.expenseKind ?? "Variable";
@@ -1265,31 +1266,97 @@ class KontaApp extends HTMLElement {
     body.append(row);
   }
 
-  budgetSectionHeader(section, colSpan, editable = false) {
+  budgetSectionIsMixed(posts) {
+    return posts.some(post => post.type === "Income") && posts.some(post => post.type !== "Income");
+  }
+
+  budgetSectionSum(posts, getAmount, mixed) {
+    return posts.reduce((total, post) => {
+      const amount = getAmount(post) ?? 0;
+      return total + (mixed && post.type !== "Income" ? -amount : amount);
+    }, 0);
+  }
+
+  budgetSectionAmountCell(amount, mixed, partial = false) {
+    const text = amount === null ? "" : mixed ? this.formatSignedCurrency(amount) : this.formatCurrency(amount);
+    const cell = this.budgetCell(partial ? `${text} *` : text, "td");
+    cell.className = "budget-section-amount";
+    if (partial) {
+      cell.title = "Total partiel : au moins un poste n’a pas de prévision.";
+      cell.setAttribute("aria-label", `${text}, total partiel : au moins un poste n’a pas de prévision`);
+    }
+    return cell;
+  }
+
+  annualBudgetSectionHeader(section, posts, months) {
     const row = document.createElement("tr");
     row.className = "budget-section-row custom";
-    const cell = this.budgetCell(editable ? "" : section.name, "th");
-    cell.colSpan = colSpan;
-    if (editable) {
-      const sectionKey = `custom:${section.id}`;
-      this.addAnnualBudgetSectionToggle(cell, section.name, sectionKey,
-        this.annualBudgetSectionExpanded.get(sectionKey) ?? false);
-      const actions = document.createElement("span");
-      actions.className = "budget-section-row-actions";
-      const edit = this.budgetIconButton({
-        label: `Modifier la section ${section.name}`, title: "Modifier la section",
-        dataAttribute: "editBudgetSection", paths: ["M4 20l4-1 11-11-3-3L5 16l-1 4", "M14 7l3 3"]
-      });
-      edit.dataset.editBudgetSection = section.id;
-      const remove = this.budgetIconButton({
-        label: `Supprimer la section ${section.name}`, title: "Supprimer la section",
-        dataAttribute: "deleteBudgetSection", paths: ["M4 7h16", "M10 11v6", "M14 11v6", "M6 7l1 13h10l1-13", "M9 7V4h6v3"]
-      });
-      remove.dataset.deleteBudgetSection = section.id;
-      actions.append(edit, remove);
-      cell.append(actions);
+    row.dataset.customSectionId = section.id;
+    const mixed = this.budgetSectionIsMixed(posts);
+    const nameCell = this.budgetCell("", "th");
+    nameCell.scope = "row";
+    const sectionKey = `custom:${section.id}`;
+    this.addAnnualBudgetSectionToggle(nameCell, section.name, sectionKey,
+      this.annualBudgetSectionExpanded.get(sectionKey) ?? false);
+    row.append(nameCell);
+
+    for (const month of months) {
+      const getAmount = post => post.monthlyAmounts[month - 1];
+      const defined = posts.filter(post => getAmount(post) != null).length;
+      row.append(this.budgetSectionAmountCell(
+        defined ? this.budgetSectionSum(posts, getAmount, mixed) : null,
+        mixed, defined > 0 && defined < posts.length));
     }
-    row.append(cell);
+    const definedAmounts = posts.flatMap(post => post.monthlyAmounts).filter(amount => amount != null).length;
+    row.append(this.budgetSectionAmountCell(
+      definedAmounts ? this.budgetSectionSum(posts, post => post.annualTotal, mixed) : null,
+      mixed, definedAmounts > 0 && definedAmounts < posts.length * 12));
+
+    const actionCell = document.createElement("td");
+    actionCell.className = "budget-actions-cell";
+    const actions = document.createElement("span");
+    actions.className = "budget-section-row-actions";
+    const edit = this.budgetIconButton({
+      label: `Modifier les postes du groupe ${section.name}`, title: "Modifier le groupe",
+      dataAttribute: "editBudgetSection", paths: ["M4 20l4-1 11-11-3-3L5 16l-1 4", "M14 7l3 3"]
+    });
+    edit.dataset.editBudgetSection = section.id;
+    const remove = this.budgetIconButton({
+      label: `Supprimer le groupe ${section.name}`, title: "Supprimer le groupe",
+      dataAttribute: "deleteBudgetSection", paths: ["M4 7h16", "M10 11v6", "M14 11v6", "M6 7l1 13h10l1-13", "M9 7V4h6v3"]
+    });
+    remove.dataset.deleteBudgetSection = section.id;
+    actions.append(edit, remove);
+    actionCell.append(actions);
+    row.append(actionCell);
+    return row;
+  }
+
+  monthlyBudgetSectionHeader(section, posts) {
+    const row = document.createElement("tr");
+    row.className = "budget-section-row custom";
+    const mixed = this.budgetSectionIsMixed(posts);
+    const nameCell = this.budgetCell(section.name, "th");
+    nameCell.scope = "row";
+    nameCell.colSpan = 2;
+    row.append(nameCell);
+    const defined = posts.filter(post => post.plannedAmount !== null).length;
+    row.append(this.budgetSectionAmountCell(
+      defined ? this.budgetSectionSum(posts, post => post.plannedAmount, mixed) : null,
+      mixed, defined > 0 && defined < posts.length));
+    const unmapped = posts.some(post => post.actualAmount === null);
+    if (unmapped) {
+      const cell = this.budgetCell("À rapprocher", "td");
+      cell.className = "budget-section-amount";
+      row.append(cell);
+    } else {
+      row.append(this.budgetSectionAmountCell(
+        posts.length ? this.budgetSectionSum(posts, post => post.actualAmount, mixed) : null, mixed));
+    }
+    const comparable = !unmapped && posts.some(post => post.varianceAmount !== null);
+    row.append(this.budgetSectionAmountCell(
+      comparable ? this.budgetSectionSum(posts, post => post.varianceAmount, mixed) : null,
+      true, comparable && defined < posts.length));
     return row;
   }
 
@@ -1299,7 +1366,7 @@ class KontaApp extends HTMLElement {
         .format(new Date(this.selectedMonthlyYear, this.selectedBudgetMonth - 1, 1))}`;
   }
 
-  annualBudgetPostRow(post, months, showType = false) {
+  annualBudgetPostRow(post, months) {
     const inlineCopy = months.length > 1;
     const row = document.createElement("tr");
     row.dataset.postId = post.id;
@@ -1312,7 +1379,8 @@ class KontaApp extends HTMLElement {
       const handle = document.createElement("button");
       handle.type = "button";
       handle.className = "secondary-button icon-button";
-      handle.setAttribute("aria-label", `Déplacer ${post.name}. Utilisez les flèches haut et bas pour changer sa position`);
+      const typeLabel = BUDGET_GROUPS.find(group => group.type === post.type)?.typeLabel ?? post.type;
+      handle.setAttribute("aria-label", `Déplacer ${post.name}, ${typeLabel}. Utilisez les flèches haut et bas pour changer sa position`);
       handle.title = "Glisser pour déplacer, ou utiliser les flèches haut et bas";
       handle.dataset.movePost = "";
       handle.classList.add(
@@ -1333,12 +1401,6 @@ class KontaApp extends HTMLElement {
     nameInput.setAttribute("aria-label", `Nom du poste, ${post.name}`);
     nameControls.append(nameInput);
     nameCell.append(nameControls);
-    if (showType) {
-      const typeLabel = document.createElement("small");
-      typeLabel.className = `budget-post-type-label ${post.type.toLowerCase()}`;
-      typeLabel.textContent = BUDGET_GROUPS.find(group => group.type === post.type)?.typeLabel ?? post.type;
-      nameCell.append(typeLabel);
-    }
     row.append(nameCell);
 
     for (const month of months) {
@@ -1484,23 +1546,6 @@ class KontaApp extends HTMLElement {
       "budget-month-result-row"
     );
 
-    const cards = this.shadowRoot.querySelector("#annual-budget-totals");
-    cards.replaceChildren();
-    for (const [label, amount, style] of [
-      ["Revenus prévus", incomeTotal, "income"],
-      ["Dépenses prévues", expenseTotal, "expense"],
-      ["Épargne prévue", savingsTotal, "savings"],
-      ["Disponible annuel", availableTotal, "available"]
-    ]) {
-      const card = document.createElement("article");
-      card.className = `annual-budget-total ${style}`;
-      const title = document.createElement("span");
-      title.textContent = label;
-      const value = document.createElement("strong");
-      value.textContent = this.formatCurrency(amount);
-      card.append(title, value);
-      cards.append(card);
-    }
   }
 
   appendAnnualBudgetBalanceRow(foot, label, totalType, months, annualTotal, rowClass) {
@@ -1622,7 +1667,7 @@ class KontaApp extends HTMLElement {
     })));
     for (const { type, label, emptyLabel, section, posts, allPosts } of groups) {
       const sectionRow = section
-        ? this.budgetSectionHeader(section, 5)
+        ? this.monthlyBudgetSectionHeader(section, posts)
         : document.createElement("tr");
       if (!section) {
         sectionRow.className = `budget-section-row ${type === "Income" ? "income" : type === "Savings" ? "savings" : ""}`;
@@ -1854,6 +1899,15 @@ class KontaApp extends HTMLElement {
       if (index < 0) throw new Error("Le poste modifié est absent du budget affiché.");
       this.annualBudget.posts[index] = result;
       row.querySelector("[data-post-total]").textContent = this.formatCurrency(result.annualTotal);
+      const section = this.budgetSections.find(item => item.postIds.includes(result.id));
+      if (section) {
+        const header = this.shadowRoot.querySelector(`[data-custom-section-id="${section.id}"]`);
+        const posts = this.annualBudget.posts.filter(item => item.isActive && section.postIds.includes(item.id));
+        const months = window.matchMedia("(max-width: 800px)").matches
+          ? [this.selectedBudgetMonth]
+          : Array.from({ length: 12 }, (_, monthIndex) => monthIndex + 1);
+        if (header) header.replaceWith(this.annualBudgetSectionHeader(section, posts, months));
+      }
       this.renderAnnualBudgetTotals(
         window.matchMedia("(max-width: 800px)").matches
           ? [this.selectedBudgetMonth]
