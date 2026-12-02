@@ -1,10 +1,12 @@
 using Konta.Application.Categories;
 using Konta.Domain.Categories;
+using Konta.Domain.Budgets;
+using Konta.Application.Accounts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Konta.Infrastructure.Persistence;
 
-public sealed class CategoryRepository(KontaDbContext dbContext) : ICategoryRepository
+public sealed class CategoryRepository(KontaDbContext dbContext, BudgetAccountContext accountContext) : ICategoryRepository
 {
     public async Task<IReadOnlyList<Category>> ListAsync(CancellationToken cancellationToken) =>
         await dbContext.Categories
@@ -12,6 +14,12 @@ public sealed class CategoryRepository(KontaDbContext dbContext) : ICategoryRepo
             .Where(category => category.IsActive)
             .OrderBy(category => category.Name)
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlySet<Guid>> ListMultiPostCategoryIdsAsync(Guid? accountId, CancellationToken cancellationToken) =>
+        (await (accountId.HasValue
+            ? dbContext.AccountCategoryBudgetModes.Where(mode => mode.AccountId == accountId.Value).Select(mode => mode.CategoryId)
+            : dbContext.Categories.Where(category => category.IsMultiPost).Select(category => category.Id))
+            .ToListAsync(cancellationToken)).ToHashSet();
 
     public Task<Category?> GetAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.Categories
@@ -39,21 +47,19 @@ public sealed class CategoryRepository(KontaDbContext dbContext) : ICategoryRepo
 
     public async Task<IReadOnlyList<OrphanCategoryItem>> ListOrphansAsync(CancellationToken cancellationToken)
     {
+        var multiPostIds = await ListMultiPostCategoryIdsAsync(accountContext.AccountId, cancellationToken);
         var categories = await dbContext.Categories
             .AsNoTracking()
             .Where(category => category.IsActive
-                && !category.IsMultiPost
-                && !dbContext.BudgetPostCategoryMappings.Any(mapping => mapping.CategoryId == category.Id))
+                && !multiPostIds.Contains(category.Id)
+                && !dbContext.BudgetPostCategoryMappings.Any(mapping =>
+                    mapping.CategoryId == category.Id && mapping.AccountId == accountContext.AccountId))
             .Select(category => new { category.Id, category.Name })
             .ToListAsync(cancellationToken);
         var ids = categories.Select(category => category.Id).ToArray();
-        var commonAccountId = await dbContext.Accounts.AsNoTracking()
-            .Where(account => account.IsCommon)
-            .Select(account => (Guid?)account.Id)
-            .SingleOrDefaultAsync(cancellationToken);
         var amounts = await dbContext.Transactions
             .AsNoTracking()
-            .Where(transaction => commonAccountId.HasValue && transaction.AccountId == commonAccountId
+            .Where(transaction => transaction.AccountId == accountContext.AccountId
                 && transaction.CategoryId != null && ids.Contains(transaction.CategoryId.Value))
             .Select(transaction => new { CategoryId = transaction.CategoryId!.Value, transaction.Amount })
             .ToListAsync(cancellationToken);
@@ -81,18 +87,22 @@ public sealed class CategoryRepository(KontaDbContext dbContext) : ICategoryRepo
             return false;
         }
 
-        if (category.IsMultiPost)
+        var enabled = (await ListMultiPostCategoryIdsAsync(accountContext.AccountId, cancellationToken)).Contains(categoryId);
+        if (enabled)
         {
             return true;
         }
 
         var mappings = await dbContext.BudgetPostCategoryMappings
-            .Where(mapping => mapping.CategoryId == categoryId)
+            .Where(mapping => mapping.CategoryId == categoryId && mapping.AccountId == accountContext.AccountId)
             .ToListAsync(cancellationToken);
         var transactions = await dbContext.Transactions
-            .Where(transaction => transaction.CategoryId == categoryId)
+            .Where(transaction => transaction.CategoryId == categoryId && transaction.AccountId == accountContext.AccountId)
             .ToListAsync(cancellationToken);
-        category.EnableMultiPost();
+        if (accountContext.AccountId.HasValue)
+            dbContext.AccountCategoryBudgetModes.Add(new AccountCategoryBudgetMode(accountContext.AccountId.Value, categoryId));
+        else
+            category.EnableMultiPost();
         dbContext.BudgetPostCategoryMappings.RemoveRange(mappings);
         foreach (var transaction in transactions)
         {
@@ -112,15 +122,24 @@ public sealed class CategoryRepository(KontaDbContext dbContext) : ICategoryRepo
             return false;
         }
 
-        if (!category.IsMultiPost)
+        var enabled = (await ListMultiPostCategoryIdsAsync(accountContext.AccountId, cancellationToken)).Contains(categoryId);
+        if (!enabled)
         {
             return true;
         }
 
         var transactions = await dbContext.Transactions
-            .Where(transaction => transaction.CategoryId == categoryId && transaction.BudgetPostId != null)
+            .Where(transaction => transaction.CategoryId == categoryId && transaction.AccountId == accountContext.AccountId
+                && transaction.BudgetPostId != null)
             .ToListAsync(cancellationToken);
-        category.DisableMultiPost();
+        if (accountContext.AccountId.HasValue)
+        {
+            var mode = await dbContext.AccountCategoryBudgetModes.SingleAsync(
+                item => item.AccountId == accountContext.AccountId && item.CategoryId == categoryId, cancellationToken);
+            dbContext.AccountCategoryBudgetModes.Remove(mode);
+        }
+        else
+            category.DisableMultiPost();
         foreach (var transaction in transactions)
         {
             transaction.SetBudgetAssignment(null, transaction.BudgetDescription);

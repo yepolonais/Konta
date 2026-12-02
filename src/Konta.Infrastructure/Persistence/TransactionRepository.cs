@@ -15,16 +15,11 @@ public sealed class TransactionRepository(KontaDbContext dbContext) : ITransacti
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    public Task<Guid?> GetCategoryBudgetPostIdAsync(Guid categoryId, CancellationToken cancellationToken) =>
+    public Task<Guid?> GetCategoryBudgetPostIdAsync(Guid categoryId, Guid? accountId, CancellationToken cancellationToken) =>
         dbContext.BudgetPostCategoryMappings
-            .Where(mapping => mapping.CategoryId == categoryId)
+            .Where(mapping => mapping.CategoryId == categoryId && mapping.AccountId == accountId)
             .Select(mapping => (Guid?)mapping.AnnualBudgetPostId)
             .SingleOrDefaultAsync(cancellationToken);
-
-    public Task<bool> IsTransferAsync(Guid transactionId, CancellationToken cancellationToken) =>
-        dbContext.AccountTransfers.AnyAsync(transfer =>
-            transfer.SourceTransactionId == transactionId || transfer.DestinationTransactionId == transactionId,
-            cancellationToken);
 
     public async Task<IReadOnlySet<Guid>> ListAssignedBudgetPostIdsAsync(Guid accountId, CancellationToken cancellationToken) =>
         (await dbContext.Transactions.AsNoTracking()

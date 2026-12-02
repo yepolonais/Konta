@@ -1,14 +1,16 @@
 using Konta.Application.Budgets;
 using Konta.Domain.Budgets;
+using Konta.Application.Accounts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Konta.Infrastructure.Persistence;
 
-public sealed class AnnualBudgetRepository(KontaDbContext dbContext) : IAnnualBudgetRepository
+public sealed class AnnualBudgetRepository(KontaDbContext dbContext, BudgetAccountContext accountContext) : IAnnualBudgetRepository
 {
     public async Task<IReadOnlyList<AnnualBudgetPost>> ListPostsAsync(CancellationToken cancellationToken) =>
         await dbContext.AnnualBudgetPosts
             .AsNoTracking()
+            .Where(post => post.AccountId == accountContext.AccountId)
             .Include(post => post.MonthlyAmounts)
             .Include(post => post.CategoryMappings)
                 .ThenInclude(mapping => mapping.Category)
@@ -20,6 +22,7 @@ public sealed class AnnualBudgetRepository(KontaDbContext dbContext) : IAnnualBu
 
     public Task<AnnualBudgetPost?> GetPostAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.AnnualBudgetPosts
+            .Where(post => post.AccountId == accountContext.AccountId)
             .Include(post => post.MonthlyAmounts)
             .Include(post => post.CategoryMappings)
                 .ThenInclude(mapping => mapping.Category)
@@ -30,7 +33,7 @@ public sealed class AnnualBudgetRepository(KontaDbContext dbContext) : IAnnualBu
         CancellationToken cancellationToken)
     {
         var posts = await dbContext.AnnualBudgetPosts
-            .Where(post => postIds.Contains(post.Id))
+            .Where(post => post.AccountId == accountContext.AccountId && postIds.Contains(post.Id))
             .ToArrayAsync(cancellationToken);
         if (posts.Length != postIds.Count)
         {
@@ -51,7 +54,7 @@ public sealed class AnnualBudgetRepository(KontaDbContext dbContext) : IAnnualBu
         Guid? excludedId,
         CancellationToken cancellationToken) =>
         dbContext.AnnualBudgetPosts.AnyAsync(
-            post => post.Name.ToLower() == name.ToLower()
+            post => post.AccountId == accountContext.AccountId && post.Name.ToLower() == name.ToLower()
                 && (!excludedId.HasValue || post.Id != excludedId.Value),
             cancellationToken);
 
@@ -121,7 +124,7 @@ public sealed class AnnualBudgetRepository(KontaDbContext dbContext) : IAnnualBu
     {
         var post = await dbContext.AnnualBudgetPosts
             .Include(item => item.CategoryMappings)
-            .FirstOrDefaultAsync(item => item.Id == postId, cancellationToken);
+            .FirstOrDefaultAsync(item => item.Id == postId && item.AccountId == accountContext.AccountId, cancellationToken);
         if (post is null)
         {
             return;
@@ -140,12 +143,12 @@ public sealed class AnnualBudgetRepository(KontaDbContext dbContext) : IAnnualBu
         var removedCategoryIds = mappingsToRemove.Select(mapping => mapping.CategoryId).ToArray();
         foreach (var categoryId in addedCategoryIds)
         {
-            post.CategoryMappings.Add(new BudgetPostCategoryMapping(postId, categoryId));
+            post.CategoryMappings.Add(new BudgetPostCategoryMapping(postId, categoryId, post.AccountId));
         }
 
         var changedCategoryIds = addedCategoryIds.Concat(removedCategoryIds).ToArray();
         var transactions = await dbContext.Transactions
-            .Where(transaction => transaction.CategoryId.HasValue
+            .Where(transaction => transaction.AccountId == post.AccountId && transaction.CategoryId.HasValue
                 && changedCategoryIds.Contains(transaction.CategoryId.Value))
             .ToListAsync(cancellationToken);
         foreach (var transaction in transactions)

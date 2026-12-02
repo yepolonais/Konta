@@ -7,7 +7,7 @@ namespace Konta.Api.Controllers;
 [Route("api/projection")]
 public sealed class ProjectionController(IMonthlyProjectionService projectionService) : ControllerBase
 {
-    /// <summary>Returns the current month's projection for the designated common account.</summary>
+    /// <summary>Returns the current month's projection for the selected account, or the common account by default.</summary>
     [HttpGet]
     [ProducesResponseType<MonthlyProjection>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

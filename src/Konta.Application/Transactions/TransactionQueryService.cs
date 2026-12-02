@@ -2,15 +2,13 @@ using Konta.Application.Categories;
 using Konta.Application.Budgets;
 using Konta.Domain.Budgets;
 using Konta.Domain.Transactions;
-using Konta.Application.Accounts;
 
 namespace Konta.Application.Transactions;
 
 public sealed class TransactionQueryService(
     ITransactionRepository repository,
     ICategoryRepository categoryRepository,
-    IAnnualBudgetRepository budgetRepository,
-    IAccountRepository accountRepository) : ITransactionQueryService
+    IAnnualBudgetRepository budgetRepository) : ITransactionQueryService
 {
     public async Task<bool> ChangeCategoryAsync(
         Guid transactionId,
@@ -23,7 +21,7 @@ public sealed class TransactionQueryService(
             return false;
         }
 
-        var postId = await ResolveCategoryBudgetPostIdAsync(categoryId, cancellationToken);
+        var postId = await ResolveCategoryBudgetPostIdAsync(categoryId, transaction.AccountId, cancellationToken);
         transaction.ChangeCategory(categoryId);
         transaction.SetBudgetAssignment(postId, transaction.BudgetDescription);
         await repository.UpdateAsync(transaction, cancellationToken);
@@ -63,7 +61,7 @@ public sealed class TransactionQueryService(
                 throw new ArgumentException("Une catégorie est requise.", nameof(categoryId));
             }
 
-            postId = await ResolveCategoryBudgetPostIdAsync(categoryId.Value, cancellationToken);
+            postId = await ResolveCategoryBudgetPostIdAsync(categoryId.Value, transaction.AccountId, cancellationToken);
         }
 
         transaction.SetBudgetAssignment(postId, description);
@@ -75,7 +73,7 @@ public sealed class TransactionQueryService(
         return true;
     }
 
-    private async Task<Guid?> ResolveCategoryBudgetPostIdAsync(Guid categoryId, CancellationToken cancellationToken)
+    private async Task<Guid?> ResolveCategoryBudgetPostIdAsync(Guid categoryId, Guid? accountId, CancellationToken cancellationToken)
     {
         var category = await categoryRepository.GetAsync(categoryId, cancellationToken);
         if (category is null || !category.IsActive)
@@ -83,9 +81,10 @@ public sealed class TransactionQueryService(
             throw new ArgumentException("La catégorie choisie n'existe pas ou est désactivée.", nameof(categoryId));
         }
 
-        return category.IsMultiPost
+        var multiPostIds = await categoryRepository.ListMultiPostCategoryIdsAsync(accountId, cancellationToken);
+        return multiPostIds.Contains(categoryId)
             ? null
-            : await repository.GetCategoryBudgetPostIdAsync(categoryId, cancellationToken);
+            : await repository.GetCategoryBudgetPostIdAsync(categoryId, accountId, cancellationToken);
     }
 
     public async Task<bool> SetBudgetAssignmentAsync(
@@ -103,7 +102,8 @@ public sealed class TransactionQueryService(
         var category = transaction.CategoryId.HasValue
             ? await categoryRepository.GetAsync(transaction.CategoryId.Value, cancellationToken)
             : null;
-        if (category is null || !category.IsMultiPost)
+        var multiPostIds = await categoryRepository.ListMultiPostCategoryIdsAsync(transaction.AccountId, cancellationToken);
+        if (category is null || !multiPostIds.Contains(category.Id))
         {
             throw new InvalidOperationException("L'opération doit appartenir à une catégorie multi-postes.");
         }
@@ -111,19 +111,10 @@ public sealed class TransactionQueryService(
         if (postId.HasValue)
         {
             var post = await budgetRepository.GetPostAsync(postId.Value, cancellationToken);
-            if (post is null || !post.IsActive
+            if (post is null || !post.IsActive || post.AccountId != transaction.AccountId
                 || (post.Type == AnnualBudgetPostType.Income) != (transaction.Type == TransactionType.Income))
             {
                 throw new ArgumentException("Le poste choisi n'existe pas, n'est pas actif ou ne correspond pas au type de l'opération.", nameof(postId));
-            }
-            if (post.Type != AnnualBudgetPostType.Savings
-                && await repository.IsTransferAsync(transactionId, cancellationToken))
-            {
-                var commonAccount = await accountRepository.GetCommonAsync(cancellationToken);
-                if (commonAccount is null || transaction.AccountId != commonAccount.Id)
-                {
-                    throw new ArgumentException("Un transfert interne ne peut être rattaché qu'à un poste d'épargne hors du compte commun.", nameof(postId));
-                }
             }
         }
 

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Konta.Infrastructure.Persistence;
 
-public sealed class AccountRepository(KontaDbContext dbContext) : IAccountRepository
+public sealed class AccountRepository(KontaDbContext dbContext, ILegacyBudgetMigration legacyBudget) : IAccountRepository
 {
     public async Task<IReadOnlyList<Account>> ListAsync(CancellationToken cancellationToken) =>
         await dbContext.Accounts
@@ -23,11 +23,12 @@ public sealed class AccountRepository(KontaDbContext dbContext) : IAccountReposi
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var target = await dbContext.Accounts.SingleOrDefaultAsync(account => account.Id == id, cancellationToken);
-        if (target is null)
+        if (target is null || !target.IsActive)
         {
             return false;
         }
 
+        await legacyBudget.ClaimAsync(id, cancellationToken);
         var current = await dbContext.Accounts.SingleOrDefaultAsync(account => account.IsCommon, cancellationToken);
         if (current?.Id != id)
         {

@@ -5,6 +5,7 @@ namespace Konta.Application.Categories;
 public interface ICategoryRepository
 {
     Task<IReadOnlyList<Category>> ListAsync(CancellationToken cancellationToken);
+    Task<IReadOnlySet<Guid>> ListMultiPostCategoryIdsAsync(Guid? accountId, CancellationToken cancellationToken);
     Task<Category?> GetAsync(Guid id, CancellationToken cancellationToken);
     Task<bool> ExistsByNameAsync(string name, CancellationToken cancellationToken);
     Task AddAsync(Category category, CancellationToken cancellationToken);

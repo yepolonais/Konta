@@ -1,19 +1,21 @@
 using Konta.Application.Budgets;
 using Konta.Domain.Budgets;
+using Konta.Application.Accounts;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Konta.Infrastructure.Persistence;
 
-public sealed class MonthlyDisplaySectionRepository(KontaDbContext dbContext) : IMonthlyDisplaySectionRepository
+public sealed class MonthlyDisplaySectionRepository(KontaDbContext dbContext, BudgetAccountContext accountContext) : IMonthlyDisplaySectionRepository
 {
     public async Task<IReadOnlyList<MonthlyDisplaySection>> ListAsync(CancellationToken cancellationToken) =>
         await dbContext.MonthlyDisplaySections.AsNoTracking().Include(section => section.Posts)
+            .Where(section => section.AccountId == accountContext.AccountId)
             .OrderBy(section => section.Name).ToArrayAsync(cancellationToken);
 
     public Task<MonthlyDisplaySection?> GetAsync(Guid id, CancellationToken cancellationToken) =>
         dbContext.MonthlyDisplaySections.Include(section => section.Posts)
-            .FirstOrDefaultAsync(section => section.Id == id, cancellationToken);
+            .FirstOrDefaultAsync(section => section.Id == id && section.AccountId == accountContext.AccountId, cancellationToken);
 
     public async Task SaveAsync(
         MonthlyDisplaySection section, IReadOnlyCollection<Guid> postIds, bool isNew, CancellationToken cancellationToken)

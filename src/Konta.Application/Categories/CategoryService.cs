@@ -1,13 +1,15 @@
 using Konta.Domain.Categories;
+using Konta.Application.Accounts;
 
 namespace Konta.Application.Categories;
 
-public sealed class CategoryService(ICategoryRepository repository) : ICategoryService
+public sealed class CategoryService(ICategoryRepository repository, BudgetAccountContext accountContext) : ICategoryService
 {
     public async Task<IReadOnlyList<CategoryListItem>> ListAsync(CancellationToken cancellationToken)
     {
         var categories = await repository.ListAsync(cancellationToken);
-        return categories.Select(ToListItem).ToArray();
+        var multiPostIds = await repository.ListMultiPostCategoryIdsAsync(accountContext.AccountId, cancellationToken);
+        return categories.Select(category => ToListItem(category, multiPostIds.Contains(category.Id))).ToArray();
     }
 
     public Task<IReadOnlyList<OrphanCategoryItem>> ListOrphansAsync(CancellationToken cancellationToken) =>
@@ -16,7 +18,9 @@ public sealed class CategoryService(ICategoryRepository repository) : ICategoryS
     public async Task<CategoryListItem?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
         var category = await repository.GetAsync(id, cancellationToken);
-        return category is null ? null : ToListItem(category);
+        if (category is null) return null;
+        var multiPostIds = await repository.ListMultiPostCategoryIdsAsync(accountContext.AccountId, cancellationToken);
+        return ToListItem(category, multiPostIds.Contains(category.Id));
     }
 
     public async Task<CategoryListItem> CreateAsync(string name, CancellationToken cancellationToken)
@@ -29,7 +33,7 @@ public sealed class CategoryService(ICategoryRepository repository) : ICategoryS
 
         var category = new Category(normalizedName);
         await repository.AddAsync(category, cancellationToken);
-        return ToListItem(category);
+        return ToListItem(category, false);
     }
 
     public async Task<CategoryListItem?> UpdateAsync(Guid id, string name, CancellationToken cancellationToken)
@@ -49,7 +53,8 @@ public sealed class CategoryService(ICategoryRepository repository) : ICategoryS
 
         category.Rename(normalizedName);
         await repository.UpdateAsync(category, cancellationToken);
-        return ToListItem(category);
+        var multiPostIds = await repository.ListMultiPostCategoryIdsAsync(accountContext.AccountId, cancellationToken);
+        return ToListItem(category, multiPostIds.Contains(category.Id));
     }
 
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken)
@@ -87,9 +92,9 @@ public sealed class CategoryService(ICategoryRepository repository) : ICategoryS
         return normalized;
     }
 
-    private static CategoryListItem ToListItem(Category category) => new(
+    private static CategoryListItem ToListItem(Category category, bool isMultiPost) => new(
         category.Id,
         category.Name,
         category.IsActive,
-        category.IsMultiPost);
+        isMultiPost);
 }

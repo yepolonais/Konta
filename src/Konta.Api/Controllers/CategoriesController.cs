@@ -121,14 +121,14 @@ public sealed class CategoriesController(ICategoryService categoryService) : Con
 
     }
 
-    /// <summary>Enables individual budget assignments for a category and removes its automatic mapping.</summary>
+    /// <summary>Enables individual budget assignments for the selected account and removes its automatic mapping.</summary>
     [HttpPut("{id:guid}/multi-post")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> EnableMultiPost(Guid id, CancellationToken cancellationToken) =>
         await categoryService.EnableMultiPostAsync(id, cancellationToken) ? NoContent() : NotFound();
 
-    /// <summary>Disables individual budget assignments and leaves the category unassigned.</summary>
+    /// <summary>Disables individual budget assignments for the selected account and leaves the category unassigned.</summary>
     [HttpDelete("{id:guid}/multi-post")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

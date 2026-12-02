@@ -10,13 +10,17 @@ public sealed class AnnualBudgetPost
         string name,
         AnnualBudgetPostType type,
         AnnualBudgetExpenseKind? expenseKind = null,
-        int sortOrder = 0)
+        int sortOrder = 0,
+        Guid? accountId = null)
     {
         ValidateName(name);
         ValidateType(type);
         ValidateExpenseKind(type, expenseKind);
+        if (accountId == Guid.Empty)
+            throw new ArgumentException("Le compte est invalide.", nameof(accountId));
 
         Id = Guid.NewGuid();
+        AccountId = accountId;
         Name = name.Trim();
         Type = type;
         ExpenseKind = type == AnnualBudgetPostType.Expense
@@ -27,6 +31,7 @@ public sealed class AnnualBudgetPost
     }
 
     public Guid Id { get; private set; }
+    public Guid? AccountId { get; private set; }
     public string Name { get; private set; } = string.Empty;
     public AnnualBudgetPostType Type { get; private set; }
     public AnnualBudgetExpenseKind? ExpenseKind { get; private set; }
@@ -35,6 +40,13 @@ public sealed class AnnualBudgetPost
     public ICollection<BudgetMonthlyAmount> MonthlyAmounts { get; private set; } = new List<BudgetMonthlyAmount>();
     public ICollection<BudgetPostCategoryMapping> CategoryMappings { get; private set; } =
         new List<BudgetPostCategoryMapping>();
+
+    public void AssignAccount(Guid accountId)
+    {
+        if (accountId == Guid.Empty || AccountId.HasValue)
+            throw new InvalidOperationException("Le poste possède déjà un compte ou le compte est invalide.");
+        AccountId = accountId;
+    }
 
     public void Update(string name, AnnualBudgetPostType type, AnnualBudgetExpenseKind? expenseKind = null)
     {

@@ -87,10 +87,28 @@ namespace Konta.Infrastructure.Persistence.Migrations
                     b.ToTable("AccountBalanceReferences");
                 });
 
+            modelBuilder.Entity("Konta.Domain.Budgets.AccountCategoryBudgetMode", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("AccountId", "CategoryId");
+
+                    b.HasIndex("CategoryId");
+
+                    b.ToTable("AccountCategoryBudgetModes");
+                });
+
             modelBuilder.Entity("Konta.Domain.Budgets.AnnualBudgetPost", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("AccountId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ExpenseKind")
@@ -115,7 +133,7 @@ namespace Konta.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name")
+                    b.HasIndex("AccountId", "Name")
                         .IsUnique();
 
                     b.ToTable("AnnualBudgetPosts");
@@ -154,6 +172,9 @@ namespace Konta.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("AccountId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("AnnualBudgetPostId")
                         .HasColumnType("TEXT");
 
@@ -164,7 +185,9 @@ namespace Konta.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("AnnualBudgetPostId");
 
-                    b.HasIndex("CategoryId")
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("AccountId", "CategoryId")
                         .IsUnique();
 
                     b.ToTable("BudgetPostCategoryMappings");
@@ -176,6 +199,9 @@ namespace Konta.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("AccountId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -184,7 +210,7 @@ namespace Konta.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name")
+                    b.HasIndex("AccountId", "Name")
                         .IsUnique();
 
                     b.ToTable("MonthlyDisplaySections");
@@ -420,6 +446,29 @@ namespace Konta.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Konta.Domain.Budgets.AccountCategoryBudgetMode", b =>
+                {
+                    b.HasOne("Konta.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Konta.Domain.Categories.Category", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Konta.Domain.Budgets.AnnualBudgetPost", b =>
+                {
+                    b.HasOne("Konta.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Konta.Domain.Budgets.BudgetMonthlyAmount", b =>
                 {
                     b.HasOne("Konta.Domain.Budgets.AnnualBudgetPost", null)
@@ -431,6 +480,11 @@ namespace Konta.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Konta.Domain.Budgets.BudgetPostCategoryMapping", b =>
                 {
+                    b.HasOne("Konta.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Konta.Domain.Budgets.AnnualBudgetPost", null)
                         .WithMany("CategoryMappings")
                         .HasForeignKey("AnnualBudgetPostId")
@@ -444,6 +498,14 @@ namespace Konta.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Category");
+                });
+
+            modelBuilder.Entity("Konta.Domain.Budgets.MonthlyDisplaySection", b =>
+                {
+                    b.HasOne("Konta.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Konta.Domain.Budgets.MonthlyDisplaySectionPost", b =>

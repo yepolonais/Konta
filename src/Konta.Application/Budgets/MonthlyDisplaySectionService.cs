@@ -1,10 +1,12 @@
 using Konta.Domain.Budgets;
+using Konta.Application.Accounts;
 
 namespace Konta.Application.Budgets;
 
 public sealed class MonthlyDisplaySectionService(
     IMonthlyDisplaySectionRepository repository,
-    IAnnualBudgetRepository budgetRepository) : IMonthlyDisplaySectionService
+    IAnnualBudgetRepository budgetRepository,
+    BudgetAccountContext accountContext) : IMonthlyDisplaySectionService
 {
     public async Task<IReadOnlyList<MonthlyDisplaySectionItem>> ListAsync(CancellationToken cancellationToken) =>
         (await repository.ListAsync(cancellationToken)).Select(ToItem).ToArray();
@@ -12,7 +14,7 @@ public sealed class MonthlyDisplaySectionService(
     public async Task<MonthlyDisplaySectionItem> CreateAsync(
         string name, IReadOnlyCollection<Guid> postIds, CancellationToken cancellationToken)
     {
-        var section = new MonthlyDisplaySection(name);
+        var section = new MonthlyDisplaySection(name, accountContext.AccountId);
         await ValidateAsync(section, postIds, cancellationToken);
         await repository.SaveAsync(section, postIds, true, cancellationToken);
         return ToItem(section);

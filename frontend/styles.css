@@ -69,6 +69,12 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 :host([data-ambiance]:not([data-ambiance="plain"])[data-theme="dark"]) .topbar { background: rgba(33, 28, 31, .84); }
 .brand { align-items: center; color: var(--ink); display: flex; font-size: 20px; font-weight: 800; gap: 10px; text-decoration: none; }
 .brand-mark { align-items: center; background: var(--wine); border-radius: 8px; color: var(--rose); display: inline-flex; font-family: "DM Mono", monospace; font-size: 16px; height: 32px; justify-content: center; width: 32px; }
+.account-switcher { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 20px 0; position: relative; z-index: 1; }
+.account-switcher-label { color: var(--muted); font-size: 11px; font-weight: 700; }
+#account-buttons { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+#account-buttons button { background: var(--paper); border: 1px solid var(--line); color: var(--ink); max-width: 100%; min-height: 34px; overflow-wrap: anywhere; padding: 0 12px; width: auto; }
+#account-buttons button[aria-pressed="true"] { background: var(--wine); border-color: var(--wine); color: white; }
+#account-switcher-status { color: var(--muted); font-size: 12px; }
 .nav { align-items: center; display: flex; flex: 1; gap: 26px; height: 100%; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .nav a { align-items: center; border-bottom: 2px solid transparent; color: var(--muted); display: flex; flex: none; font-size: 13px; font-weight: 700; height: 100%; text-decoration: none; white-space: nowrap; }
 .nav a[aria-current="page"] { border-color: var(--wine); color: var(--wine-dark); }

@@ -7,8 +7,44 @@ namespace Konta.Api.Controllers;
 
 [ApiController]
 [Route("api/accounts")]
-public sealed class AccountsController(IAccountService accountService, IAccountBalanceService balanceService) : ControllerBase
+public sealed class AccountsController(
+    IAccountService accountService,
+    IAccountBalanceService balanceService,
+    ILegacyBudgetMigration legacyBudget) : ControllerBase
 {
+    /// <summary>Indicates whether a legacy budget awaits assignment to an account.</summary>
+    [HttpGet("legacy-budget")]
+    [ProducesResponseType<bool>(StatusCodes.Status200OK)]
+    public async Task<ActionResult<bool>> HasLegacyBudget(CancellationToken cancellationToken) =>
+        Ok(await legacyBudget.HasPendingAsync(cancellationToken));
+
+    /// <summary>Assigns the legacy budget to an account while preserving existing assignments.</summary>
+    [HttpPost("{id:guid}/legacy-budget")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ClaimLegacyBudget(Guid id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await legacyBudget.ClaimAsync(id, cancellationToken);
+            return NoContent();
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Rattachement impossible",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
+        }
+    }
+
     /// <summary>Returns the accounts configured for Société Générale imports.</summary>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<AccountListItem>>(StatusCodes.Status200OK)]
@@ -27,14 +63,27 @@ public sealed class AccountsController(IAccountService accountService, IAccountB
         return account is null ? NotFound() : Ok(account);
     }
 
-    /// <summary>Designates the account used by the shared budget.</summary>
+    /// <summary>Designates the common account without moving its budget.</summary>
     [HttpPut("{id:guid}/common")]
     [ProducesResponseType<AccountListItem>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<AccountListItem>> SetCommon(Guid id, CancellationToken cancellationToken)
     {
-        var account = await accountService.SetCommonAsync(id, cancellationToken);
-        return account is null ? NotFound() : Ok(account);
+        try
+        {
+            var account = await accountService.SetCommonAsync(id, cancellationToken);
+            return account is null ? NotFound() : Ok(account);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Rattachement impossible",
+                Detail = exception.Message,
+                Status = StatusCodes.Status409Conflict
+            });
+        }
     }
 
     /// <summary>Associates a Société Générale account number with a Konta account.</summary>

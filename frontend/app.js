@@ -43,6 +43,12 @@ class KontaApp extends HTMLElement {
     this.accountMappings = {};
     this.categories = [];
     this.accounts = [];
+    this.selectedAccountId = "";
+    this.legacyBudgetPending = false;
+    this.annualBudgetRequestId = 0;
+    this.summaryRequestId = 0;
+    this.phase2RequestId = 0;
+    this.accountSwitching = false;
     this.categoryRules = [];
     this.editingRuleId = null;
     this.editingCategoryId = null;
@@ -53,7 +59,7 @@ class KontaApp extends HTMLElement {
     this.transactionDetailId = null;
     this.transactionReturnPage = "transactions";
     this.transactionPage = 1;
-    this.transactionFilters = { year: "", month: "", account: "", category: "" };
+    this.transactionFilters = { year: "", month: "", category: "" };
     this.annualBudget = null;
     this.annualBudgetCategories = [];
     this.mappingPosts = [];
@@ -92,9 +98,7 @@ class KontaApp extends HTMLElement {
     window.addEventListener("resize", this.handleBudgetResize);
     this.showPage(window.location.hash.slice(1) || "budget");
     this.loadImportSettings();
-    this.loadAnnualBudget();
-    this.loadTransactions();
-    this.phase2DataPromise = this.loadPhase2Data();
+    this.phase2DataPromise = this.initializeAccounts();
   }
 
   disconnectedCallback() {
@@ -124,6 +128,11 @@ class KontaApp extends HTMLElement {
             </button>
           </div>
         </header>
+        <div class="account-switcher" role="group" aria-label="Compte bancaire actif">
+          <span class="account-switcher-label">Compte</span>
+          <div id="account-buttons"></div>
+          <span id="account-switcher-status" role="status"></span>
+        </div>
         <div class="ambiance-control">
           <select class="ambiance-select" aria-label="Ambiance">
             <option value="plain">Aucune</option>
@@ -142,14 +151,14 @@ class KontaApp extends HTMLElement {
             </span>
             <button type="button" class="secondary-button heading-action" id="return-monthly" hidden>← Retour à Prévu vs réalisé</button>
             <span class="info-tip heading-action" id="categorization-action" hidden>
-            <button type="button" class="secondary-button" id="open-categorization" aria-describedby="categorization-tip">Catégorisation Auto des Opérations</button>
+            <button type="button" class="secondary-button" id="open-categorization" aria-describedby="categorization-tip">Catégorisation des Opérations</button>
               <span class="info-tip-bubble" id="categorization-tip" role="tooltip">catégorise automatiquement une opération via son libellé</span>
             </span>
             <button type="button" class="secondary-button heading-action" id="return-import" hidden>← Retour à Import CSV</button>
           </div>
           <section class="panel annual-budget-panel" id="budget" data-page="budget" aria-labelledby="annual-budget-title">
             <div class="panel-head annual-budget-heading">
-              <div><span class="section-kicker">Prévision annuelle · compte commun</span><h2 id="annual-budget-title">Budget du compte commun</h2><span id="budget-common-account">Compte commun non défini</span> · <a href="#projection">Configurer</a></div>
+              <div><span class="section-kicker">Prévision annuelle</span><h2 id="annual-budget-title">Budget du compte</h2><span id="budget-common-account">Aucun compte sélectionné</span></div>
               <div class="budget-year-label" role="group" aria-label="Année du budget">
                 <button type="button" class="secondary-button" id="annual-budget-year-prev" aria-label="Année précédente">‹</button>
                 <input id="annual-budget-year" type="number" min="1" max="9998" aria-label="Année" required>
@@ -203,7 +212,7 @@ class KontaApp extends HTMLElement {
                 <div><span class="section-kicker">Comparatif mensuel</span><div class="rules-title-group"><h3 id="budget-monthly-title">Prévu et réalisé</h3>
                   <span class="info-tip">
                     <button type="button" class="info-tip-button" aria-label="À propos du calcul du réalisé" aria-describedby="monthly-info"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><path d="M12 8h.01"></path></svg></button>
-                    <span class="info-tip-bubble" id="monthly-info" role="tooltip">Seules les opérations du compte commun sont comptées, y compris les virements. Le réalisé d’une enveloppe d’épargne correspond aux versements sortants des catégories rattachées.</span>
+                    <span class="info-tip-bubble" id="monthly-info" role="tooltip">Seules les opérations du compte sélectionné sont comptées, y compris les virements. Le réalisé d’une enveloppe d’épargne correspond aux versements sortants des catégories rattachées.</span>
                   </span></div></div>
                 <div class="budget-monthly-filters">
                   <div class="budget-year-label" role="group" aria-label="Année du suivi">
@@ -237,7 +246,7 @@ class KontaApp extends HTMLElement {
               <div class="summary-filter-heading"><strong>Choisir une période</strong><span>Affinez les résultats par compte ou catégorie.</span></div>
               <label>Année<input id="summary-year" type="number" min="1" max="9998" required></label>
               <label>Mois<select id="summary-month"><option value="">Année complète</option></select></label>
-              <label>Compte<select id="summary-account"><option value="">Tous les comptes</option></select></label>
+              <label>Compte<select id="summary-account" disabled><option value="">Sélectionnez un compte</option></select></label>
               <label>Catégorie<select id="summary-category"><option value="">Toutes les catégories</option></select></label>
               <button class="summary-submit" type="submit"><span aria-hidden="true">↻</span> Actualiser</button>
             </form>
@@ -274,7 +283,6 @@ class KontaApp extends HTMLElement {
                 <div class="summary-filter-heading"><strong>Filtrer les opérations</strong><span>La période correspond à la date bancaire.</span></div>
                 <label>Année<input id="transactions-year" type="number" min="1" max="9998" placeholder="Toutes les années"></label>
                 <label>Mois<select id="transactions-month"><option value="">Tous les mois</option></select></label>
-                <label>Compte<select id="transactions-account"><option value="">Tous les comptes</option></select></label>
                 <label>Catégorie<select id="transactions-category"><option value="">Toutes les catégories</option></select></label>
                 <button class="summary-submit" type="submit"><span aria-hidden="true">↻</span> Actualiser</button>
               </form>
@@ -336,7 +344,7 @@ class KontaApp extends HTMLElement {
             <div class="errors" id="preview-errors" hidden></div>
           </section>
           <section class="panel projection-panel" id="projection" data-page="projection" aria-labelledby="projection-title" hidden>
-            <div class="panel-head"><div><span class="section-kicker">Mois en cours</span><h2 id="projection-title">Projection du compte commun</h2></div></div>
+            <div class="panel-head"><div><span class="section-kicker">Mois en cours</span><h2 id="projection-title">Projection du compte</h2></div></div>
             <div class="projection-content">
               <form id="common-account-form" class="projection-account-form">
                 <label>Compte commun<select id="common-account" required></select></label>
@@ -463,6 +471,10 @@ class KontaApp extends HTMLElement {
       window.location.hash = "monthly";
     });
     this.shadowRoot.querySelector("#common-account-form").addEventListener("submit", event => this.setCommonAccount(event));
+    this.shadowRoot.querySelector("#account-buttons").addEventListener("click", event => {
+      const button = event.target.closest("button[data-account-id]");
+      if (button) this.selectAccount(button.dataset.accountId);
+    });
     this.shadowRoot.querySelector(".theme-toggle").addEventListener("click", () => {
       this.setTheme(this.dataset.theme === "dark" ? "light" : "dark", true);
     });
@@ -480,7 +492,6 @@ class KontaApp extends HTMLElement {
       this.transactionFilters = {
         year: this.shadowRoot.querySelector("#transactions-year").value,
         month: this.shadowRoot.querySelector("#transactions-month").value,
-        account: this.shadowRoot.querySelector("#transactions-account").value,
         category: this.shadowRoot.querySelector("#transactions-category").value
       };
       this.transactionPage = 1;
@@ -681,7 +692,7 @@ class KontaApp extends HTMLElement {
     const pages = {
       budget: ["Budget", "Planifiez les revenus, dépenses et montants mis de côté sur l’année."],
       monthly: ["Prévu vs réalisé", "Comparez le prévu et le réalisé du mois."],
-      projection: ["Projection", "Visualisez le solde du compte commun et son évolution estimée jusqu’à la fin du mois."],
+      projection: ["Projection", "Visualisez le solde du compte sélectionné et son évolution estimée jusqu’à la fin du mois."],
       transactions: ["Opérations", "Consultez les mouvements enregistrés sur vos comptes."],
       summary: ["Synthèses", "Comparez les revenus et les dépenses par mois ou par année."],
       import: ["Import CSV", "Prévisualisez, vérifiez et confirmez l’import de vos relevés."],
@@ -751,6 +762,119 @@ class KontaApp extends HTMLElement {
     if (persist) localStorage.setItem("konta-ambiance", selectedAmbiance);
   }
 
+  fetchForAccount(url, options = {}) {
+    if (!this.selectedAccountId) throw new Error("Sélectionnez d'abord un compte bancaire.");
+    const headers = new Headers(options.headers);
+    headers.set("X-Konta-Account", this.selectedAccountId);
+    return fetch(url, { ...options, headers });
+  }
+
+  fetchCategories() {
+    return this.selectedAccountId ? this.fetchForAccount("/api/categories") : fetch("/api/categories");
+  }
+
+  async initializeAccounts() {
+    const status = this.shadowRoot.querySelector("#account-switcher-status");
+    try {
+      const [accountsResponse, pendingResponse] = await Promise.all([
+        fetch("/api/accounts"), fetch("/api/accounts/legacy-budget")
+      ]);
+      if (!accountsResponse.ok || !pendingResponse.ok) throw new Error("Impossible de charger les comptes.");
+      this.accounts = await accountsResponse.json();
+      this.legacyBudgetPending = await pendingResponse.json();
+      this.renderAccountButtons();
+      if (this.legacyBudgetPending) {
+        status.textContent = "Sélectionnez le compte auquel rattacher le budget existant.";
+      } else {
+        const saved = localStorage.getItem("konta-selected-account");
+        const account = this.accounts.find(item => item.isActive && item.id === saved)
+          ?? this.accounts.find(item => item.isActive && item.isCommon)
+          ?? this.accounts.find(item => item.isActive);
+        if (account) this.selectedAccountId = account.id;
+        this.renderAccountButtons();
+        status.textContent = account ? "" : "Ajoutez un compte depuis l'import CSV.";
+      }
+      await this.loadPhase2Data();
+      await Promise.all([this.loadAnnualBudget(), this.loadTransactions()]);
+    } catch (exception) {
+      status.textContent = exception.message;
+    }
+  }
+
+  renderAccountButtons() {
+    const container = this.shadowRoot.querySelector("#account-buttons");
+    container.replaceChildren();
+    for (const account of this.accounts.filter(item => item.isActive)) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.accountId = account.id;
+      button.textContent = account.name;
+      button.disabled = this.accountSwitching;
+      button.setAttribute("aria-pressed", String(account.id === this.selectedAccountId));
+      container.append(button);
+    }
+    this.renderBudgetCommonAccount();
+  }
+
+  async selectAccount(id) {
+    const account = this.accounts.find(item => item.id === id && item.isActive);
+    if (!account || this.accountSwitching || (id === this.selectedAccountId && !this.legacyBudgetPending)) return;
+    const status = this.shadowRoot.querySelector("#account-switcher-status");
+    if (this.legacyBudgetPending) {
+      if (!window.confirm(`Rattacher le budget existant au compte « ${account.name} » ?`)) return;
+      this.accountSwitching = true;
+      this.renderAccountButtons();
+      try {
+        const response = await fetch(`/api/accounts/${id}/legacy-budget`, { method: "POST" });
+        if (!response.ok) {
+          const error = await response.json();
+          throw new Error(error.detail ?? "Impossible de rattacher le budget.");
+        }
+        this.legacyBudgetPending = false;
+      } catch (exception) {
+        status.textContent = exception.message;
+        return;
+      } finally {
+        this.accountSwitching = false;
+        this.renderAccountButtons();
+      }
+    }
+    this.selectedAccountId = id;
+    localStorage.setItem("konta-selected-account", id);
+    this.annualBudget = null;
+    this.annualBudgetMonth = null;
+    this.monthlyBudget = null;
+    this.mappingPosts = [];
+    this.mappingOrphans = [];
+    this.mappingMultiCategories = [];
+    this.mappingTransactions = [];
+    if (this.transactionDetailId) {
+      window.history.replaceState(null, "", "#transactions");
+      this.showPage("transactions");
+    }
+    this.transactionDetailId = null;
+    this.transactionPage = 1;
+    ++this.annualBudgetRequestId;
+    ++this.monthlyRequestId;
+    ++this.mappingRequestId;
+    ++this.projectionRequestId;
+    ++this.summaryRequestId;
+    this.budgetSections = [];
+    this.editingBudgetSectionId = null;
+    for (const selector of ["#annual-budget-head", "#annual-budget-body", "#annual-budget-foot",
+      "#budget-monthly-body", "#budget-monthly-totals", "#budget-unassigned",
+      "#mapping-orphans", "#mapping-posts", "#mapping-multi"]) {
+      this.shadowRoot.querySelector(selector)?.replaceChildren();
+    }
+    this.renderTransactions();
+    this.shadowRoot.querySelector("#summary-results").hidden = true;
+    this.shadowRoot.querySelector("#projection-result").hidden = true;
+    this.renderAccountButtons();
+    status.textContent = "";
+    this.shadowRoot.querySelector("#summary-account").value = id;
+    await Promise.all([this.loadAnnualBudget(), this.loadPhase2Data(), this.loadTransactions(), this.loadProjection()]);
+  }
+
   async loadAnnualBudget() {
     const yearInput = this.shadowRoot.querySelector("#annual-budget-year");
     const year = Number(yearInput.value);
@@ -759,12 +883,13 @@ class KontaApp extends HTMLElement {
       return;
     }
 
+    const requestId = ++this.annualBudgetRequestId;
     this.setAnnualBudgetFeedback("Chargement du budget…");
     try {
       const [budgetResponse, categoriesResponse, sectionsResponse] = await Promise.all([
-        fetch(`/api/annual-budgets/${year}`),
-        fetch("/api/categories"),
-        fetch("/api/budget-sections")
+        this.fetchForAccount(`/api/annual-budgets/${year}`),
+        this.fetchCategories(),
+        this.fetchForAccount("/api/budget-sections")
       ]);
       const [budget, categories, sections] = await Promise.all([
         budgetResponse.json(),
@@ -774,6 +899,7 @@ class KontaApp extends HTMLElement {
       if (!budgetResponse.ok) throw new Error(budget.detail ?? budget.title ?? "Impossible de charger le budget.");
       if (!categoriesResponse.ok) throw new Error(categories.detail ?? categories.title ?? "Impossible de charger les catégories.");
       if (!sectionsResponse.ok) throw new Error(sections.detail ?? sections.title ?? "Impossible de charger les sections du budget.");
+      if (requestId !== this.annualBudgetRequestId) return;
       this.annualBudget = budget;
       this.annualBudgetCategories = categories.filter(category => category.isActive);
       this.budgetSections = sections;
@@ -781,6 +907,7 @@ class KontaApp extends HTMLElement {
       this.setAnnualBudgetFeedback("");
       await this.loadAnnualBudgetMonth();
     } catch (exception) {
+      if (requestId !== this.annualBudgetRequestId) return;
       this.setAnnualBudgetFeedback(exception.message, true);
     }
   }
@@ -790,12 +917,13 @@ class KontaApp extends HTMLElement {
     const select = this.shadowRoot.querySelector("#common-account");
     const existing = this.accounts.find(account => account.isCommon);
     if (existing && existing.id !== select.value
-      && !window.confirm("Changer le compte commun applique le budget existant et son suivi à ce nouveau compte. Continuer ?")) return;
+      && !window.confirm("Changer le compte commun ne déplace pas les budgets. Continuer ?")) return;
     const button = event.currentTarget.querySelector("button");
     button.disabled = true;
     try {
       const response = await fetch(`/api/accounts/${select.value}/common`, { method: "PUT" });
       if (!response.ok) throw new Error("Impossible de désigner le compte commun.");
+      this.legacyBudgetPending = false;
       await this.loadProjection();
       await Promise.all([this.loadAnnualBudgetMonth(), this.loadMapping()]);
     } catch (exception) {
@@ -826,13 +954,14 @@ class KontaApp extends HTMLElement {
       const common = accounts.find(account => account.isCommon);
       select.value = common?.id ?? "";
       this.renderBudgetCommonAccount();
-      if (!common) {
+      const selected = accounts.find(account => account.id === this.selectedAccountId);
+      if (!selected) {
         status.textContent = accounts.length
-          ? "Désignez le compte commun pour utiliser le budget et son suivi."
-          : "Importez ou créez d’abord un compte, puis désignez-le comme compte commun.";
+          ? "Sélectionnez un compte pour afficher sa projection."
+          : "Importez ou créez d’abord un compte.";
         return;
       }
-      const response = await fetch("/api/projection");
+      const response = await this.fetchForAccount("/api/projection");
       if (!response.ok) throw new Error("Impossible de charger la projection.");
       const projection = await response.json();
       if (requestId !== this.projectionRequestId) return;
@@ -840,7 +969,7 @@ class KontaApp extends HTMLElement {
         status.textContent = "Aucun solde de référence pour ce compte. Importez un relevé avec solde ou définissez-le dans Import CSV.";
         return;
       }
-      status.textContent = `Compte commun : ${projection.accountName} · au ${this.formatDate(projection.today)}`;
+      status.textContent = `Compte : ${projection.accountName} · au ${this.formatDate(projection.today)}`;
       this.renderProjection(projection);
       result.hidden = false;
     } catch (exception) {
@@ -955,9 +1084,9 @@ class KontaApp extends HTMLElement {
     feedback.hidden = true;
     try {
       const [response, budgetResponse, sectionsResponse] = await Promise.all([
-        fetch(`/api/annual-budgets/${year}/months/${month}`),
-        fetch(`/api/annual-budgets/${year}`),
-        fetch("/api/budget-sections")
+        this.fetchForAccount(`/api/annual-budgets/${year}/months/${month}`),
+        this.fetchForAccount(`/api/annual-budgets/${year}`),
+        this.fetchForAccount("/api/budget-sections")
       ]);
       const [result, budget, sections] = await Promise.all([response.json(), budgetResponse.json(), sectionsResponse.json()]);
       if (!response.ok) throw new Error(result.detail ?? result.title ?? "Impossible de charger le suivi mensuel.");
@@ -1059,7 +1188,7 @@ class KontaApp extends HTMLElement {
     this.renderBudgetSectionForm();
     this.setBudgetSectionFeedback("");
     try {
-      const response = await fetch(id ? `/api/budget-sections/${id}` : "/api/budget-sections", {
+      const response = await this.fetchForAccount(id ? `/api/budget-sections/${id}` : "/api/budget-sections", {
         method: id ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -1104,7 +1233,7 @@ class KontaApp extends HTMLElement {
     const buttons = this.shadowRoot.querySelectorAll(`[data-delete-budget-section="${id}"], [data-edit-budget-section="${id}"]`);
     buttons.forEach(button => { button.disabled = true; });
     try {
-      const response = await fetch(`/api/budget-sections/${id}`, { method: "DELETE" });
+      const response = await this.fetchForAccount(`/api/budget-sections/${id}`, { method: "DELETE" });
       if (!response.ok) {
         const problem = response.headers.get("content-type")?.includes("json") ? await response.json() : null;
         throw new Error(problem?.detail ?? problem?.title ?? "Impossible de supprimer le groupe.");
@@ -1790,7 +1919,7 @@ class KontaApp extends HTMLElement {
     button.disabled = true;
     feedback.hidden = true;
     try {
-      const response = await fetch(`/api/annual-budgets/${year}/posts/${post.id}/months/${month}`, {
+      const response = await this.fetchForAccount(`/api/annual-budgets/${year}/posts/${post.id}/months/${month}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ amount: Math.round(post.actualAmount * 100) / 100 })
@@ -1839,7 +1968,7 @@ class KontaApp extends HTMLElement {
     const nameInput = this.shadowRoot.querySelector("#annual-budget-post-name");
     const type = this.shadowRoot.querySelector("#annual-budget-post-type").value;
     try {
-      const response = await fetch(`/api/annual-budgets/posts`, {
+      const response = await this.fetchForAccount(`/api/annual-budgets/posts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1871,7 +2000,7 @@ class KontaApp extends HTMLElement {
     try {
       let response;
       if (input.matches("[data-post-name]")) {
-        response = await fetch(`/api/annual-budgets/posts/${post.id}`, {
+        response = await this.fetchForAccount(`/api/annual-budgets/posts/${post.id}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1883,8 +2012,8 @@ class KontaApp extends HTMLElement {
       } else if (input.matches("[data-month-amount]")) {
         const month = input.dataset.month;
         response = input.value === ""
-          ? await fetch(`/api/annual-budgets/${this.annualBudget.year}/posts/${post.id}/months/${month}`, { method: "DELETE" })
-          : await fetch(`/api/annual-budgets/${this.annualBudget.year}/posts/${post.id}/months/${month}`, {
+          ? await this.fetchForAccount(`/api/annual-budgets/${this.annualBudget.year}/posts/${post.id}/months/${month}`, { method: "DELETE" })
+          : await this.fetchForAccount(`/api/annual-budgets/${this.annualBudget.year}/posts/${post.id}/months/${month}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ amount: Number(input.value) })
@@ -1929,9 +2058,9 @@ class KontaApp extends HTMLElement {
     try {
       const year = this.annualBudget?.year ?? new Date().getFullYear();
       const [budgetResponse, orphansResponse, categoriesResponse, transactionsResponse] = await Promise.all([
-        fetch(`/api/annual-budgets/${year}`),
-        fetch("/api/categories/orphans"),
-        fetch("/api/categories"),
+        this.fetchForAccount(`/api/annual-budgets/${year}`),
+        this.fetchForAccount("/api/categories/orphans"),
+        this.fetchCategories(),
         fetch("/api/transactions")
       ]);
       if (!budgetResponse.ok || !orphansResponse.ok || !categoriesResponse.ok || !transactionsResponse.ok) throw new Error("Impossible de charger le rapprochement.");
@@ -1942,8 +2071,7 @@ class KontaApp extends HTMLElement {
       this.mappingPosts = budget.posts.filter(post => post.isActive);
       this.mappingOrphans = orphans;
       this.mappingMultiCategories = categories.filter(category => category.isMultiPost);
-      const commonAccount = this.accounts.find(account => account.isCommon);
-      this.mappingTransactions = transactions.filter(transaction => commonAccount && transaction.accountId === commonAccount.id);
+      this.mappingTransactions = transactions.filter(transaction => transaction.accountId === this.selectedAccountId);
       this.renderMapping();
       if (this.transactionDetailId) this.updateTransactionDetailPost();
       return true;
@@ -2158,8 +2286,6 @@ class KontaApp extends HTMLElement {
         select.append(this.option("", "À rapprocher"));
         for (const { type, expenseKind, label } of BUDGET_GROUPS) {
           if ((type === "Income") !== (transaction.type === "Income")) continue;
-          if (transaction.isTransfer && type !== "Savings"
-            && transaction.accountId !== this.accounts.find(account => account.isCommon)?.id) continue;
           const posts = this.mappingPosts.filter(post => post.type === type
             && (type !== "Expense" || (post.expenseKind ?? "Variable") === expenseKind))
             .sort((first, second) => first.name.localeCompare(second.name, "fr", { sensitivity: "base" }));
@@ -2187,10 +2313,10 @@ class KontaApp extends HTMLElement {
     const multiPost = event.target.closest("[data-enable-multi-post]");
     const disableMultiPost = event.target.closest("[data-disable-multi-post]");
     if (disableMultiPost) {
-      if (!window.confirm(`Quitter le mode multi-postes pour « ${disableMultiPost.dataset.categoryName} » ? Les postes attribués à ses opérations seront retirés et la catégorie sera à rattacher à un poste. Les libellés déjà enregistrés seront conservés ; les modifications non enregistrées seront perdues.`)) return;
+      if (!window.confirm(`Quitter le mode multi-postes pour « ${disableMultiPost.dataset.categoryName} » sur ce compte ? Les postes attribués à ses opérations seront retirés et la catégorie sera à rattacher à un poste. Les libellés déjà enregistrés seront conservés ; les modifications non enregistrées seront perdues.`)) return;
       disableMultiPost.disabled = true;
       try {
-        const response = await fetch(`/api/categories/${disableMultiPost.dataset.disableMultiPost}/multi-post`, { method: "DELETE" });
+        const response = await this.fetchForAccount(`/api/categories/${disableMultiPost.dataset.disableMultiPost}/multi-post`, { method: "DELETE" });
         if (!response.ok) throw new Error("Impossible de quitter le mode multi-postes.");
         if (!await this.loadMapping()) {
           disableMultiPost.disabled = false;
@@ -2203,10 +2329,10 @@ class KontaApp extends HTMLElement {
         this.setMappingFeedback(exception.message, true);
       }
     } else if (multiPost) {
-      if (!window.confirm(`Activer le mode multi-postes pour « ${multiPost.dataset.categoryName} » ? Son rattachement actuel sera supprimé et toutes ses opérations seront à rapprocher individuellement.`)) return;
+      if (!window.confirm(`Activer le mode multi-postes pour « ${multiPost.dataset.categoryName} » sur ce compte ? Son rattachement sera supprimé et ses opérations seront à rapprocher individuellement.`)) return;
       multiPost.disabled = true;
       try {
-        const response = await fetch(`/api/categories/${multiPost.dataset.enableMultiPost}/multi-post`, { method: "PUT" });
+        const response = await this.fetchForAccount(`/api/categories/${multiPost.dataset.enableMultiPost}/multi-post`, { method: "PUT" });
         if (!response.ok) throw new Error("Impossible d’activer le mode multi-postes.");
         await this.loadMapping();
         if (this.annualBudget) await this.loadAnnualBudgetMonth();
@@ -2248,7 +2374,7 @@ class KontaApp extends HTMLElement {
           const descriptionValue = description.value.trim() || null;
           const transaction = this.mappingTransactions.find(item => item.id === form.dataset.transactionId);
           if (transaction?.budgetPostId === postId && transaction.budgetDescription === descriptionValue) continue;
-          const response = await fetch(`/api/transactions/${form.dataset.transactionId}/budget-assignment`, {
+          const response = await this.fetchForAccount(`/api/transactions/${form.dataset.transactionId}/budget-assignment`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ budgetPostId: postId, description: description.value })
@@ -2340,7 +2466,7 @@ class KontaApp extends HTMLElement {
 
   async saveMapping(post, categoryIds) {
     try {
-      const response = await fetch(`/api/annual-budgets/posts/${post.id}/categories`, {
+      const response = await this.fetchForAccount(`/api/annual-budgets/posts/${post.id}/categories`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ categoryIds })
@@ -2369,7 +2495,7 @@ class KontaApp extends HTMLElement {
     if (!post || !window.confirm(`Supprimer « ${post.name} » ? Attention : le poste sera supprimé pour toutes les années, avec tous ses montants budgétés et ses rapprochements de catégories. Cette action est irréversible.`)) return;
     button.disabled = true;
     try {
-      const response = await fetch(`/api/annual-budgets/posts/${post.id}`, { method: "DELETE" });
+      const response = await this.fetchForAccount(`/api/annual-budgets/posts/${post.id}`, { method: "DELETE" });
       if (!response.ok) {
         const result = await response.json();
         throw new Error(result.detail ?? result.title ?? "Impossible de supprimer le poste.");
@@ -2454,7 +2580,7 @@ class KontaApp extends HTMLElement {
     const type = row.dataset.orderType;
     const expenseKind = row.dataset.orderExpenseKind || null;
     try {
-      const response = await fetch(`/api/annual-budgets/posts/order`, {
+      const response = await this.fetchForAccount(`/api/annual-budgets/posts/order`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type, expenseKind, postIds })
@@ -2496,13 +2622,13 @@ class KontaApp extends HTMLElement {
     button.disabled = true;
     try {
       const base = `/api/annual-budgets/${this.annualBudget.year}/posts/${post.id}/months/${source.dataset.month}`;
-      const saved = await fetch(base, {
+      const saved = await this.fetchForAccount(base, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ amount: Number(source.value) })
       });
       if (!saved.ok) throw new Error((await saved.json()).detail ?? "Impossible d’enregistrer le montant à recopier.");
-      const response = await fetch(`${base}/copy-forward`, { method: "POST" });
+      const response = await this.fetchForAccount(`${base}/copy-forward`, { method: "POST" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail ?? result.title ?? "Impossible de recopier le montant.");
       await this.loadAnnualBudget();
@@ -2555,37 +2681,29 @@ class KontaApp extends HTMLElement {
   }
 
   renderTransactionFilterOptions() {
-    for (const [selector, idKey, nameKey, placeholder, missing] of [
-      ["#transactions-account", "accountId", "accountName", "Tous les comptes", "Sans compte associé"],
-      ["#transactions-category", "categoryId", "categoryName", "Toutes les catégories", "Non catégorisé"]
-    ]) {
-      const select = this.shadowRoot.querySelector(selector);
-      const selected = select.value;
-      const choices = new Map();
-      for (const transaction of this.transactions) {
-        const id = transaction[idKey] ?? "none";
-        const name = transaction[nameKey] ?? (idKey === "accountId" ? transaction.accountLabel : null) ?? missing;
-        choices.set(id, name);
-      }
-      select.replaceChildren(this.option("", placeholder));
-      for (const [id, name] of [...choices].sort((a, b) => a[1].localeCompare(b[1], "fr"))) {
-        select.append(this.option(id, name));
-      }
-      if ([...select.options].some(option => option.value === selected)) select.value = selected;
-      const filterKey = idKey === "accountId" ? "account" : "category";
-      if (![...select.options].some(option => option.value === this.transactionFilters[filterKey])) {
-        this.transactionFilters[filterKey] = "";
-      }
+    const select = this.shadowRoot.querySelector("#transactions-category");
+    const selected = select.value;
+    const choices = new Map();
+    for (const transaction of this.transactions) {
+      choices.set(transaction.categoryId ?? "none", transaction.categoryName ?? "Non catégorisé");
+    }
+    select.replaceChildren(this.option("", "Toutes les catégories"));
+    for (const [id, name] of [...choices].sort((a, b) => a[1].localeCompare(b[1], "fr"))) {
+      select.append(this.option(id, name));
+    }
+    if ([...select.options].some(option => option.value === selected)) select.value = selected;
+    if (![...select.options].some(option => option.value === this.transactionFilters.category)) {
+      this.transactionFilters.category = "";
     }
   }
 
   renderTransactions() {
-    const { year, month, account, category } = this.transactionFilters;
+    const { year, month, category } = this.transactionFilters;
     const filtered = this.transactions.filter(transaction => {
       const [transactionYear, transactionMonth] = transaction.date.split("-");
       return (!year || Number(transactionYear) === Number(year))
+        && transaction.accountId === this.selectedAccountId
         && (!month || Number(transactionMonth) === Number(month))
-        && (!account || (transaction.accountId ?? "none") === account)
         && (!category || (transaction.categoryId ?? "none") === category);
     });
     const size = Number(this.shadowRoot.querySelector("#transactions-page-size").value);
@@ -2772,20 +2890,24 @@ class KontaApp extends HTMLElement {
 
   async loadPhase2Data() {
     const feedback = this.shadowRoot.querySelector("#rules-feedback");
+    const requestId = ++this.phase2RequestId;
     try {
       const [categoriesResponse, accountsResponse, rulesResponse] = await Promise.all([
-        fetch("/api/categories"),
+        this.fetchCategories(),
         fetch("/api/accounts"),
         fetch("/api/category-rules")
       ]);
       if (!categoriesResponse.ok || !accountsResponse.ok || !rulesResponse.ok) {
         throw new Error("Impossible de charger les catégories, comptes ou associations.");
       }
-      [this.categories, this.accounts, this.categoryRules] = await Promise.all([
+      const [categories, accounts, rules] = await Promise.all([
         categoriesResponse.json(),
         accountsResponse.json(),
         rulesResponse.json()
       ]);
+      if (requestId !== this.phase2RequestId) return;
+      [this.categories, this.accounts, this.categoryRules] = [categories, accounts, rules];
+      this.renderAccountButtons();
       this.categoriesLoaded = true;
       this.transactionCategoryLoadError = "";
       if (this.transactionDetailId) this.renderTransactionDetail();
@@ -2798,6 +2920,7 @@ class KontaApp extends HTMLElement {
         await this.loadAnnualBudgetMonth();
       }
     } catch (exception) {
+      if (requestId !== this.phase2RequestId) return;
       feedback.className = "feedback error";
       feedback.textContent = exception.message;
       feedback.hidden = false;
@@ -2910,15 +3033,16 @@ class KontaApp extends HTMLElement {
     for (const account of this.accounts.filter(item => item.isActive)) {
       accountSelect.append(this.option(account.id, account.name));
     }
+    accountSelect.value = this.selectedAccountId;
     this.renderCategoryRules();
     this.renderCategories();
     this.renderBalanceForm();
   }
 
   renderBudgetCommonAccount() {
-    const account = this.accounts.find(item => item.isCommon);
+    const account = this.accounts.find(item => item.id === this.selectedAccountId);
     this.shadowRoot.querySelector("#budget-common-account").textContent =
-      account ? `Compte : ${account.name}` : "Compte commun non défini";
+      account ? `Compte : ${account.name}` : "Aucun compte sélectionné";
   }
 
   renderCategoryOptions(select, placeholder = "Choisir une catégorie") {
@@ -3214,21 +3338,25 @@ class KontaApp extends HTMLElement {
     const results = this.shadowRoot.querySelector("#summary-results");
     const year = this.shadowRoot.querySelector("#summary-year").value;
     const month = this.shadowRoot.querySelector("#summary-month").value;
-    const accountId = this.shadowRoot.querySelector("#summary-account").value;
+    const accountId = this.selectedAccountId;
     const categoryId = this.shadowRoot.querySelector("#summary-category").value;
     const query = new URLSearchParams({ year });
     if (month) query.set("month", month);
     if (accountId) query.set("accountId", accountId);
     if (categoryId) query.set("categoryId", categoryId);
     error.hidden = true;
+    const requestId = ++this.summaryRequestId;
     try {
+      if (!accountId) throw new Error("Sélectionnez un compte pour afficher la synthèse.");
       const response = await fetch(`/api/transactions/summary?${query}`);
       const summary = await response.json();
       if (!response.ok) throw new Error(summary.detail ?? summary.title ?? "Impossible de charger la synthèse.");
+      if (requestId !== this.summaryRequestId) return;
       this.summary = summary;
       this.renderSummary(summary);
       results.hidden = false;
     } catch (exception) {
+      if (requestId !== this.summaryRequestId) return;
       error.textContent = exception.message;
       error.hidden = false;
       results.hidden = true;
@@ -4111,10 +4239,6 @@ class KontaApp extends HTMLElement {
 
   formatSignedCurrency(amount) {
     return amount > 0 ? `+${this.formatCurrency(amount)}` : this.formatCurrency(amount);
-  }
-
-  formatPercent(value) {
-    return new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(value);
   }
 }
 

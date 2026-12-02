@@ -21,6 +21,8 @@ public static class DependencyInjection
         var databasePath = SqliteDatabasePath.Get(configuration);
         Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
         services.AddDbContext<KontaDbContext>(options => options.UseSqlite($"Data Source={databasePath}"));
+        services.AddScoped<BudgetAccountContext>();
+        services.AddScoped<ILegacyBudgetMigration, LegacyBudgetMigration>();
         services.AddScoped<ITransactionRepository, TransactionRepository>();
         services.AddScoped<IAccountRepository, AccountRepository>();
         services.AddScoped<ICategoryRepository, CategoryRepository>();

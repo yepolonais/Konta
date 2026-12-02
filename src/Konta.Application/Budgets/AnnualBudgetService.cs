@@ -10,7 +10,8 @@ public sealed class AnnualBudgetService(
     IAnnualBudgetRepository repository,
     ICategoryRepository categoryRepository,
     ITransactionRepository transactionRepository,
-    IAccountRepository accountRepository) : IAnnualBudgetService
+    IAccountRepository accountRepository,
+    BudgetAccountContext accountContext) : IAnnualBudgetService
 {
     public async Task<AnnualBudgetSummary> GetAsync(int year, CancellationToken cancellationToken)
     {
@@ -58,7 +59,10 @@ public sealed class AnnualBudgetService(
         }
 
         var posts = await repository.ListPostsAsync(cancellationToken);
-        var commonAccount = await accountRepository.GetCommonAsync(cancellationToken)
+        var commonAccount = accountContext.AccountId.HasValue
+            ? await accountRepository.GetAsync(accountContext.AccountId.Value, cancellationToken)
+            : await accountRepository.GetCommonAsync(cancellationToken);
+        commonAccount = commonAccount
             ?? throw new CommonAccountRequiredException();
         var allTransactions = (await transactionRepository.ListForBudgetMonthAsync(year, month, cancellationToken))
             .Where(transaction => transaction.AccountId == commonAccount.Id
@@ -166,7 +170,7 @@ public sealed class AnnualBudgetService(
         var targetExpenseKind = ResolveExpenseKind(type, expenseKind);
         var existingPosts = await repository.ListPostsAsync(cancellationToken);
         var sortOrder = NextSortOrder(existingPosts, null, type, targetExpenseKind);
-        var post = new AnnualBudgetPost(normalizedName, type, targetExpenseKind, sortOrder);
+        var post = new AnnualBudgetPost(normalizedName, type, targetExpenseKind, sortOrder, accountContext.AccountId);
         await repository.AddPostAsync(post, cancellationToken);
         return ToItem(post);
     }
@@ -340,6 +344,7 @@ public sealed class AnnualBudgetService(
             throw new ArgumentException("Une catégorie ne peut être sélectionnée qu'une seule fois.", nameof(categoryIds));
         }
 
+        var multiPostIds = await categoryRepository.ListMultiPostCategoryIdsAsync(accountContext.AccountId, cancellationToken);
         foreach (var categoryId in categoryIds)
         {
             var category = await categoryRepository.GetAsync(categoryId, cancellationToken);
@@ -347,7 +352,7 @@ public sealed class AnnualBudgetService(
             {
                 throw new ArgumentException("Une catégorie sélectionnée n'existe pas ou n'est plus active.", nameof(categoryIds));
             }
-            if (category.IsMultiPost)
+            if (multiPostIds.Contains(category.Id))
             {
                 throw new ArgumentException("Une catégorie multi-postes ne peut pas être rattachée directement à un poste.", nameof(categoryIds));
             }

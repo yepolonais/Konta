@@ -6,11 +6,14 @@ namespace Konta.Application.Accounts;
 public sealed class MonthlyProjectionService(
     IAccountRepository accounts,
     IAnnualBudgetService budgets,
+    BudgetAccountContext accountContext,
     TimeProvider clock) : IMonthlyProjectionService
 {
     public async Task<MonthlyProjection?> GetAsync(CancellationToken cancellationToken)
     {
-        var account = await accounts.GetCommonAsync(cancellationToken);
+        var account = accountContext.AccountId.HasValue
+            ? await accounts.GetAsync(accountContext.AccountId.Value, cancellationToken)
+            : await accounts.GetCommonAsync(cancellationToken);
         if (account is null)
         {
             return null;

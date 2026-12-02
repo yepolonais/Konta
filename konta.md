@@ -1,7 +1,7 @@
 # Konta — référence métier
 
 **Statut :** source de vérité des besoins métier de l'application  
-**Périmètre :** gestion du budget prévisionnel du foyer et suivi de sa réalisation
+**Périmètre :** gestion des budgets prévisionnels par compte et suivi de leur réalisation
 
 En cas de contradiction avec d'anciens documents de cadrage, ce document prévaut pour les besoins métier. Les choix techniques et les détails d'implémentation peuvent être décrits ailleurs, mais ne doivent pas modifier ces objectifs sans décision explicite.
 
@@ -13,9 +13,10 @@ L'objectif est d'éviter de découvrir trop tard qu'une dépense importante ou u
 
 ## 2. Utilisateurs et unité de gestion
 
-- L'application sert à gérer le budget partagé du foyer.
-- Les membres du foyer consultent et font évoluer le même budget et les mêmes opérations.
-- Le budget concerne uniquement le compte commun désigné parmi les comptes enregistrés. Son suivi inclut les virements entrants et sortants de ce compte, y compris vers ou depuis les comptes personnels. Les opérations des autres comptes ne contribuent pas au réalisé du budget.
+- Chaque compte enregistré possède son propre budget, ses opérations et son suivi. Le compte sélectionné détermine le contexte affiché dans l'application.
+- Les catégories et les règles de catégorisation sont communes ; les postes, sections, correspondances entre catégories et postes et choix du mode multi-postes sont propres à chaque compte.
+- Le suivi d'un compte inclut ses virements entrants et sortants, y compris vers ou depuis les autres comptes. Les opérations des autres comptes ne contribuent pas à son réalisé.
+- La sélection d'un compte n'est pas une restriction d'accès : l'application ne possède pas de séparation des données par utilisateur.
 - Le vocabulaire et les catégories doivent pouvoir être adaptés au foyer ; aucun exemple de poste ne doit être imposé comme une taxonomie figée.
 
 ## 3. Le plan budgétaire annuel
@@ -58,7 +59,7 @@ Un extra doit apparaître séparément des revenus réguliers et des postes ordi
 
 ## 4. Suivi du réalisé
 
-L'onglet Projection présente le solde reconstitué du compte commun depuis le début du mois et estime son solde de fin de mois à partir du solde connu et des montants encore prévus par poste. Le restant est limité à zéro pour chaque poste ; les revenus sont ajoutés, les dépenses et l'épargne retranchées. Les bandes illustrent ces montants sans attribuer de dates aux opérations futures. Les chiffres dépendent des relevés importés, du solde de référence et du rapprochement ; un poste sans prévision ou sans rapprochement est signalé et le réalisé d'un poste sans rapprochement est supposé nul.
+L'onglet Projection présente le solde reconstitué du compte sélectionné depuis le début du mois et estime son solde de fin de mois à partir du solde connu et des montants encore prévus par poste. Le restant est limité à zéro pour chaque poste ; les revenus sont ajoutés, les dépenses et l'épargne retranchées. Les bandes illustrent ces montants sans attribuer de dates aux opérations futures. Les chiffres dépendent des relevés importés, du solde de référence et du rapprochement ; un poste sans prévision ou sans rapprochement est signalé et le réalisé d'un poste sans rapprochement est supposé nul.
 
 ### 4.1 Opérations bancaires
 

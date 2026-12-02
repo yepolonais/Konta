@@ -18,6 +18,7 @@ public sealed class KontaDbContext(DbContextOptions<KontaDbContext> options) : D
     public DbSet<MonthlyDisplaySectionPost> MonthlyDisplaySectionPosts => Set<MonthlyDisplaySectionPost>();
     public DbSet<BudgetMonthlyAmount> BudgetMonthlyAmounts => Set<BudgetMonthlyAmount>();
     public DbSet<BudgetPostCategoryMapping> BudgetPostCategoryMappings => Set<BudgetPostCategoryMapping>();
+    public DbSet<AccountCategoryBudgetMode> AccountCategoryBudgetModes => Set<AccountCategoryBudgetMode>();
     public DbSet<AccountBalanceReference> AccountBalanceReferences => Set<AccountBalanceReference>();
     public DbSet<AccountTransfer> AccountTransfers => Set<AccountTransfer>();
     internal DbSet<ImportSettingsEntity> ImportSettings => Set<ImportSettingsEntity>();
@@ -94,11 +95,13 @@ public sealed class KontaDbContext(DbContextOptions<KontaDbContext> options) : D
         modelBuilder.Entity<AnnualBudgetPost>(entity =>
         {
             entity.HasKey(post => post.Id);
+            entity.HasOne<Account>().WithMany().HasForeignKey(post => post.AccountId)
+                .OnDelete(DeleteBehavior.Restrict);
             entity.Property(post => post.Name).HasMaxLength(100).IsRequired();
             entity.Property(post => post.Type).HasConversion<string>().HasMaxLength(16);
             entity.Property(post => post.ExpenseKind).HasConversion<string>().HasMaxLength(16);
             entity.Property(post => post.SortOrder).IsRequired();
-            entity.HasIndex(post => post.Name).IsUnique();
+            entity.HasIndex(post => new { post.AccountId, post.Name }).IsUnique();
             entity.HasMany(post => post.MonthlyAmounts)
                 .WithOne()
                 .HasForeignKey(amount => amount.AnnualBudgetPostId)
@@ -115,8 +118,10 @@ public sealed class KontaDbContext(DbContextOptions<KontaDbContext> options) : D
         modelBuilder.Entity<MonthlyDisplaySection>(entity =>
         {
             entity.HasKey(section => section.Id);
+            entity.HasOne<Account>().WithMany().HasForeignKey(section => section.AccountId)
+                .OnDelete(DeleteBehavior.Restrict);
             entity.Property(section => section.Name).HasMaxLength(100).UseCollation("NOCASE").IsRequired();
-            entity.HasIndex(section => section.Name).IsUnique();
+            entity.HasIndex(section => new { section.AccountId, section.Name }).IsUnique();
             entity.HasMany(section => section.Posts).WithOne()
                 .HasForeignKey(post => post.SectionId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -131,13 +136,24 @@ public sealed class KontaDbContext(DbContextOptions<KontaDbContext> options) : D
         modelBuilder.Entity<BudgetPostCategoryMapping>(entity =>
         {
             entity.HasKey(mapping => mapping.Id);
-            entity.HasIndex(mapping => mapping.CategoryId).IsUnique();
+            entity.HasIndex(mapping => new { mapping.AccountId, mapping.CategoryId }).IsUnique();
+            entity.HasOne<Account>().WithMany().HasForeignKey(mapping => mapping.AccountId)
+                .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<AnnualBudgetPost>().WithMany(post => post.CategoryMappings)
                 .HasForeignKey(mapping => mapping.AnnualBudgetPostId)
                 .OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(mapping => mapping.Category).WithMany()
                 .HasForeignKey(mapping => mapping.CategoryId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AccountCategoryBudgetMode>(entity =>
+        {
+            entity.HasKey(mode => new { mode.AccountId, mode.CategoryId });
+            entity.HasOne<Account>().WithMany().HasForeignKey(mode => mode.AccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Category>().WithMany().HasForeignKey(mode => mode.CategoryId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AccountBalanceReference>(entity =>
