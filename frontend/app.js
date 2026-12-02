@@ -346,20 +346,22 @@ class KontaApp extends HTMLElement {
             <div class="preview-actions"><button id="commit-button" type="button" disabled>Enregistrer les opérations</button></div>
             <div class="errors" id="preview-errors" hidden></div>
           </section>
-          <section class="panel projection-panel" id="projection" data-page="projection" aria-labelledby="projection-title" hidden>
-            <div class="panel-head"><div><span class="section-kicker">Mois en cours</span><h2 id="projection-title">Projection du compte</h2></div></div>
+          <section class="panel projection-panel" id="projection" data-page="projection" aria-label="Projection du compte" hidden>
             <div class="projection-content">
-              <form id="common-account-form" class="projection-account-form">
-                <label>Compte commun<select id="common-account" required></select></label>
-                <button type="submit">Désigner ce compte</button>
-              </form>
               <p id="projection-status" class="feedback" role="status" aria-live="polite"></p>
               <div id="projection-result" hidden>
                 <div class="projection-totals" id="projection-totals"></div>
-                <p class="projection-note">Projection indicative calculée à partir des opérations importées et du budget restant. Les bandes ne représentent pas des dates de paiement. Grille : 200 € ; repères principaux : 1 000 €.</p>
+                <p class="projection-note">Projection indicative calculée à partir des opérations importées et du budget restant. Grille : 200 € ; repères principaux : 1 000 €.</p>
                 <p id="projection-warning" class="projection-note"></p>
                 <div class="projection-chart-wrap"><svg id="projection-chart" role="img" aria-label="Évolution du solde connu et projection jusqu’à la fin du mois"></svg></div>
-                <div class="projection-legend" id="projection-legend" aria-label="Détail des montants restants"></div>
+                <div class="projection-breakdown">
+                  <h3>Détail du solde prévisionnel</h3>
+                  <table class="projection-breakdown-table">
+                    <thead><tr><th scope="col">Poste</th><th scope="col">Type</th><th scope="col">Montant restant</th></tr></thead>
+                    <tbody id="projection-breakdown-body"></tbody>
+                    <tfoot id="projection-breakdown-foot"></tfoot>
+                  </table>
+                </div>
               </div>
             </div>
           </section>
@@ -473,7 +475,6 @@ class KontaApp extends HTMLElement {
     this.shadowRoot.querySelector("#return-monthly").addEventListener("click", () => {
       window.location.hash = "monthly";
     });
-    this.shadowRoot.querySelector("#common-account-form").addEventListener("submit", event => this.setCommonAccount(event));
     this.shadowRoot.querySelector("#account-buttons").addEventListener("click", event => {
       const button = event.target.closest("button[data-account-id]");
       if (button) this.selectAccount(button.dataset.accountId);
@@ -814,7 +815,11 @@ class KontaApp extends HTMLElement {
         status.textContent = account ? "" : "Ajoutez un compte depuis l'import CSV.";
       }
       await this.loadPhase2Data();
-      await Promise.all([this.loadAnnualBudget(), this.loadTransactions()]);
+      await Promise.all([
+        this.loadAnnualBudget(),
+        this.loadTransactions(),
+        ...(this.currentPage === "projection" ? [this.loadProjection()] : [])
+      ]);
     } catch (exception) {
       status.textContent = exception.message;
     }
@@ -930,34 +935,12 @@ class KontaApp extends HTMLElement {
     }
   }
 
-  async setCommonAccount(event) {
-    event.preventDefault();
-    const select = this.shadowRoot.querySelector("#common-account");
-    const existing = this.accounts.find(account => account.isCommon);
-    if (existing && existing.id !== select.value
-      && !window.confirm("Changer le compte commun ne déplace pas les budgets. Continuer ?")) return;
-    const button = event.currentTarget.querySelector("button");
-    button.disabled = true;
-    try {
-      const response = await fetch(`/api/accounts/${select.value}/common`, { method: "PUT" });
-      if (!response.ok) throw new Error("Impossible de désigner le compte commun.");
-      this.legacyBudgetPending = false;
-      await this.loadProjection();
-      await Promise.all([this.loadAnnualBudgetMonth(), this.loadMapping()]);
-    } catch (exception) {
-      const status = this.shadowRoot.querySelector("#projection-status");
-      status.textContent = exception.message;
-      status.classList.add("error");
-    } finally {
-      button.disabled = false;
-    }
-  }
-
   async loadProjection() {
     const requestId = ++this.projectionRequestId;
     const status = this.shadowRoot.querySelector("#projection-status");
     const result = this.shadowRoot.querySelector("#projection-result");
     status.textContent = "Chargement de la projection…";
+    status.hidden = false;
     status.classList.remove("error");
     result.hidden = true;
     try {
@@ -966,11 +949,6 @@ class KontaApp extends HTMLElement {
       const accounts = await accountsResponse.json();
       if (requestId !== this.projectionRequestId) return;
       this.accounts = accounts;
-      const select = this.shadowRoot.querySelector("#common-account");
-      select.replaceChildren(this.option("", "Choisir un compte"));
-      for (const account of accounts.filter(item => item.isActive)) select.append(this.option(account.id, account.name));
-      const common = accounts.find(account => account.isCommon);
-      select.value = common?.id ?? "";
       const selected = accounts.find(account => account.id === this.selectedAccountId);
       if (!selected) {
         status.textContent = accounts.length
@@ -986,7 +964,8 @@ class KontaApp extends HTMLElement {
         status.textContent = "Aucun solde de référence pour ce compte. Importez un relevé avec solde ou définissez-le dans Import CSV.";
         return;
       }
-      status.textContent = `Compte : ${projection.accountName} · au ${this.formatDate(projection.today)}`;
+      status.textContent = "";
+      status.hidden = true;
       this.renderProjection(projection);
       result.hidden = false;
     } catch (exception) {
@@ -1026,11 +1005,7 @@ class KontaApp extends HTMLElement {
     const [year, month, day] = projection.today.split("-").map(Number);
     const days = new Date(year, month, 0).getDate();
     const x = value => 85 + (value - 1) * 710 / (days - 1);
-    const income = projection.bands.filter(band => band.type === "Income");
-    const expense = projection.bands.filter(band => band.type !== "Income");
-    const high = projection.currentBalance + income.reduce((sum, band) => sum + band.amount, 0);
-    const low = projection.currentBalance - expense.reduce((sum, band) => sum + band.amount, 0);
-    const values = [0, ...projection.history.map(point => point.balance), projection.projectedBalance, high, low];
+    const values = [0, ...projection.history.map(point => point.balance), projection.currentBalance, projection.projectedBalance];
     const min = Math.floor(Math.min(...values) / 200) * 200 - 200;
     const max = Math.ceil(Math.max(...values) / 200) * 200 + 200;
     const plotHeight = Math.max(600, Math.min(3000, (max - min) / 200 * 18));
@@ -1055,20 +1030,6 @@ class KontaApp extends HTMLElement {
       add("text", { x: x(tick), y: bottom + 25, "text-anchor": "middle", class: "projection-axis" }, String(tick));
     }
     add("text", { x: 440, y: bottom + 55, "text-anchor": "middle", class: "projection-axis" }, "Jours du mois");
-    const startX = Math.min(x(day), x(days) - 2);
-    for (const [bands, direction] of [[income, 1], [expense, -1]]) {
-      let level = projection.currentBalance;
-      for (const band of bands) {
-        const next = level + direction * band.amount;
-        const rect = add("rect", {
-          x: startX, y: Math.min(y(level), y(next)), width: x(days) - startX,
-          height: Math.abs(y(next) - y(level)), class: direction > 0 ? "projection-band income" : "projection-band expense",
-          tabindex: "0", "aria-label": `${band.name} : ${this.formatCurrency(band.amount)} restant`
-        });
-        add("title", {}, `${band.name} : ${this.formatCurrency(band.amount)} restant`, rect);
-        level = next;
-      }
-    }
     const points = projection.history.map(point => `${x(Number(point.date.slice(-2)))},${y(point.balance)}`).join(" ");
     add("polyline", { points, class: "projection-history" });
     for (const point of projection.history) {
@@ -1082,15 +1043,39 @@ class KontaApp extends HTMLElement {
     const current = add("circle", { cx: x(day), cy: y(projection.currentBalance), r: 5, class: "projection-current", tabindex: "0", "aria-label": currentLabel });
     add("title", {}, currentLabel, current);
     add("text", { x: 790, y: y(projection.projectedBalance) - 8, "text-anchor": "end", class: "projection-end" }, this.formatCurrency(projection.projectedBalance));
-    const legend = this.shadowRoot.querySelector("#projection-legend");
-    legend.replaceChildren();
+    const body = this.shadowRoot.querySelector("#projection-breakdown-body");
+    const foot = this.shadowRoot.querySelector("#projection-breakdown-foot");
+    body.replaceChildren();
+    foot.replaceChildren();
+    const balanceRow = document.createElement("tr");
+    const balanceLabel = this.budgetCell("Solde actuel", "th");
+    balanceLabel.scope = "row";
+    balanceLabel.colSpan = 2;
+    balanceRow.append(balanceLabel, this.budgetCell(this.formatCurrency(projection.currentBalance), "td"));
+    body.append(balanceRow);
     for (const band of projection.bands) {
-      const item = document.createElement("span");
-      item.className = `projection-legend-item ${band.type === "Income" ? "income" : "expense"}`;
-      item.textContent = `${band.name} : ${band.type === "Income" ? "+" : "−"} ${this.formatCurrency(band.amount)}`;
-      legend.append(item);
+      const row = document.createElement("tr");
+      const name = this.budgetCell(band.name, "th");
+      name.scope = "row";
+      const type = band.type === "Income" ? "Revenu" : band.type === "Savings" ? "Épargne" : "Dépense";
+      const amount = this.budgetCell(`${band.type === "Income" ? "+" : "−"} ${this.formatCurrency(band.amount)}`, "td");
+      amount.className = band.type === "Income" ? "income" : "expense";
+      row.append(name, this.budgetCell(type, "td"), amount);
+      body.append(row);
     }
-    if (!projection.bands.length) legend.textContent = "Aucun montant restant calculé.";
+    if (!projection.bands.length) {
+      const row = document.createElement("tr");
+      const cell = this.budgetCell("Aucun montant restant calculé.", "td");
+      cell.colSpan = 3;
+      row.append(cell);
+      body.append(row);
+    }
+    const projectedRow = document.createElement("tr");
+    const projectedLabel = this.budgetCell("Solde prévisionnel de fin de mois", "th");
+    projectedLabel.scope = "row";
+    projectedLabel.colSpan = 2;
+    projectedRow.append(projectedLabel, this.budgetCell(this.formatCurrency(projection.projectedBalance), "td"));
+    foot.append(projectedRow);
   }
 
   async loadAnnualBudgetMonth() {
