@@ -129,7 +129,6 @@ class KontaApp extends HTMLElement {
           </div>
         </header>
         <div class="account-switcher" role="group" aria-label="Compte bancaire actif">
-          <span class="account-switcher-label">Compte</span>
           <div id="account-buttons"></div>
           <span id="account-switcher-status" role="status"></span>
         </div>
@@ -217,29 +216,22 @@ class KontaApp extends HTMLElement {
             <p class="budget-section-note">* Total partiel : au moins un poste n’a pas de prévision pour la période.</p>
             <p class="empty" id="annual-budget-empty" hidden>Ajoutez vos premiers postes prévisionnels pour construire le budget de l’année.</p>
           </section>
-          <section class="panel budget-monthly-panel" id="monthly" data-page="monthly" aria-labelledby="budget-monthly-title" hidden>
-            <section class="budget-monthly-review" aria-labelledby="budget-monthly-title">
+          <section class="panel budget-monthly-panel" id="monthly" data-page="monthly" aria-label="Prévu vs réalisé" hidden>
+            <section class="budget-monthly-review" aria-label="Comparatif mensuel">
               <div class="budget-monthly-heading">
-                <div><span class="section-kicker">Comparatif mensuel</span><div class="rules-title-group"><h3 id="budget-monthly-title">Prévu et réalisé</h3>
-                  <span class="info-tip">
-                    <button type="button" class="info-tip-button" aria-label="À propos du calcul du réalisé" aria-describedby="monthly-info"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><path d="M12 8h.01"></path></svg></button>
-                    <span class="info-tip-bubble" id="monthly-info" role="tooltip">Seules les opérations du compte sélectionné sont comptées, y compris les virements. Le réalisé d’une enveloppe d’épargne correspond aux versements sortants des catégories rattachées.</span>
-                  </span></div></div>
                 <div class="budget-monthly-filters">
-                  <div class="budget-year-label" role="group" aria-label="Année du suivi">
-                    <button type="button" class="secondary-button" id="monthly-review-year-prev" aria-label="Année précédente">‹</button>
-                    <input id="monthly-review-year" type="number" min="1" max="9998" aria-label="Année du suivi" required>
-                    <button type="button" class="secondary-button" id="monthly-review-year-next" aria-label="Année suivante">›</button>
-                  </div>
                   <div class="budget-year-label" role="group" aria-label="Mois du suivi">
                     <button type="button" class="secondary-button" id="monthly-review-month-prev" aria-label="Mois précédent">‹</button>
                     <select id="monthly-review-month" aria-label="Mois"></select>
                     <button type="button" class="secondary-button" id="monthly-review-month-next" aria-label="Mois suivant">›</button>
                   </div>
+                  <div class="budget-year-label" role="group" aria-label="Année du suivi">
+                    <button type="button" class="secondary-button" id="monthly-review-year-prev" aria-label="Année précédente">‹</button>
+                    <input id="monthly-review-year" type="number" min="1" max="9998" aria-label="Année du suivi" required>
+                    <button type="button" class="secondary-button" id="monthly-review-year-next" aria-label="Année suivante">›</button>
+                  </div>
                 </div>
-                <p id="budget-monthly-period"></p>
               </div>
-              <div class="budget-monthly-totals" id="budget-monthly-totals"></div>
               <p class="feedback error" id="budget-month-feedback" role="status" aria-live="polite" hidden></p>
               <div class="table-wrap">
                 <table class="budget-monthly-table">
@@ -588,7 +580,6 @@ class KontaApp extends HTMLElement {
       }
       this.selectedMonthlyYear = year;
       monthlyYearInput.value = year;
-      this.updateMonthlyTitle();
       this.loadAnnualBudgetMonth();
     };
     monthlyYearInput.addEventListener("change", () => changeMonthlyYear(Number(monthlyYearInput.value)));
@@ -889,7 +880,7 @@ class KontaApp extends HTMLElement {
     this.budgetSections = [];
     this.editingBudgetSectionId = null;
     for (const selector of ["#annual-budget-head", "#annual-budget-body", "#annual-budget-foot",
-      "#budget-monthly-body", "#budget-monthly-totals", "#budget-unassigned",
+      "#budget-monthly-body", "#budget-unassigned",
       "#mapping-orphans", "#mapping-posts", "#mapping-multi"]) {
       this.shadowRoot.querySelector(selector)?.replaceChildren();
     }
@@ -1394,7 +1385,6 @@ class KontaApp extends HTMLElement {
     this.renderBudgetSectionForm();
     this.shadowRoot.querySelector("#annual-budget-empty").hidden = budget.posts.length > 0;
     this.shadowRoot.querySelector(".annual-budget-table-wrap").hidden = false;
-    this.updateMonthlyTitle();
   }
 
   addAnnualBudgetSectionToggle(cell, label, sectionKey, expanded) {
@@ -1518,12 +1508,6 @@ class KontaApp extends HTMLElement {
       comparable ? this.budgetSectionSum(posts, post => post.varianceAmount, mixed) : null,
       true, comparable && defined < posts.length));
     return row;
-  }
-
-  updateMonthlyTitle() {
-    this.shadowRoot.querySelector("#budget-monthly-title").textContent =
-      `Prévu et réalisé · ${new Intl.DateTimeFormat("fr-FR", { month: "long" })
-        .format(new Date(this.selectedMonthlyYear, this.selectedBudgetMonth - 1, 1))}`;
   }
 
   annualBudgetPostRow(post, months) {
@@ -1761,18 +1745,6 @@ class KontaApp extends HTMLElement {
     return total / 100;
   }
 
-  monthTotalLine(label, value, modifier = "") {
-    const line = document.createElement("div");
-    line.className = `budget-month-line ${modifier}`.trim();
-    const name = document.createElement("span");
-    name.textContent = label;
-    const amount = document.createElement("span");
-    amount.className = "budget-month-line-amount";
-    amount.textContent = value;
-    line.append(name, amount);
-    return line;
-  }
-
   renderAnnualBudgetMonth() {
     if (!this.annualBudgetMonth) return;
     const summary = this.annualBudgetMonth;
@@ -1784,33 +1756,6 @@ class KontaApp extends HTMLElement {
       : []);
     const unassignedOpen = samePeriod && Boolean(this.shadowRoot.querySelector("#budget-unassigned details[open]"));
     this.renderedMonthlyPeriod = periodKey;
-    const period = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" })
-      .format(new Date(summary.year, summary.month - 1, 1));
-    this.shadowRoot.querySelector("#budget-monthly-period").textContent = period;
-    const totals = this.shadowRoot.querySelector("#budget-monthly-totals");
-    totals.replaceChildren();
-    for (const [label, planned, actual, style] of [
-      ["Revenus", summary.plannedIncomeTotal, summary.actualIncomeTotal, "income"],
-      ["Dépenses", summary.plannedExpenseTotal, summary.actualExpenseTotal, "expense"],
-      ["Épargne", summary.plannedSavingsTotal, summary.actualSavingsTotal, "savings"],
-      ["Disponible", summary.plannedAvailableTotal, summary.actualAvailableTotal, "available"]
-    ]) {
-      const card = document.createElement("article");
-      card.className = `budget-month-total ${style}`;
-      const title = document.createElement("strong");
-      title.textContent = label;
-      card.append(title, this.monthTotalLine("Prévu", this.formatCurrency(planned)));
-      if (actual !== null) {
-        const difference = actual - planned;
-        const sign = difference > 0 ? "+" : difference < 0 ? "−" : "±";
-        card.append(
-          this.monthTotalLine("Réalisé", this.formatCurrency(actual)),
-          this.monthTotalLine("Écart", `${sign} ${this.formatCurrency(Math.abs(difference))}`, "difference")
-        );
-      }
-      totals.append(card);
-    }
-
     const body = this.shadowRoot.querySelector("#budget-monthly-body");
     body.replaceChildren();
     const assigned = new Set(this.budgetSections.flatMap(section => section.postIds));
