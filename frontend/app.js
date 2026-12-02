@@ -156,16 +156,21 @@ class KontaApp extends HTMLElement {
             </span>
             <button type="button" class="secondary-button heading-action" id="return-import" hidden>← Retour à Import CSV</button>
           </div>
-          <section class="panel annual-budget-panel" id="budget" data-page="budget" aria-labelledby="annual-budget-title">
+          <section class="panel annual-budget-panel" id="budget" data-page="budget" aria-label="Budget">
             <div class="panel-head annual-budget-heading">
-              <div><span class="section-kicker">Prévision annuelle</span><h2 id="annual-budget-title">Budget du compte</h2><span id="budget-common-account">Aucun compte sélectionné</span></div>
+              <div class="budget-heading-actions">
+                <button type="button" id="open-annual-budget-post">Ajouter un poste</button>
+                <button type="button" class="secondary-button" id="open-budget-section">Créer un groupe</button>
+              </div>
               <div class="budget-year-label" role="group" aria-label="Année du budget">
                 <button type="button" class="secondary-button" id="annual-budget-year-prev" aria-label="Année précédente">‹</button>
                 <input id="annual-budget-year" type="number" min="1" max="9998" aria-label="Année" required>
                 <button type="button" class="secondary-button" id="annual-budget-year-next" aria-label="Année suivante">›</button>
               </div>
             </div>
-            <form class="annual-budget-form" id="annual-budget-form">
+            <dialog class="budget-dialog" id="annual-budget-post-dialog" aria-labelledby="annual-budget-post-dialog-title">
+              <div class="budget-dialog-heading"><h2 id="annual-budget-post-dialog-title">Ajouter un poste</h2><button type="button" class="secondary-button budget-dialog-close" aria-label="Fermer">×</button></div>
+              <form class="annual-budget-form" id="annual-budget-form">
               <label>Nom du poste<input id="annual-budget-post-name" maxlength="100" placeholder="Ex. Loyer, salaires, vacances" required></label>
               <label>Type<select id="annual-budget-post-type">
                 <option value="Income">Revenu</option>
@@ -176,9 +181,13 @@ class KontaApp extends HTMLElement {
                 <option value="Variable">Dépense variable</option>
                 <option value="Fixed">Charge fixe</option>
               </select></label>
-              <button type="submit">Ajouter un poste</button>
-            </form>
-            <form class="budget-section-form" id="budget-section-form">
+                <p class="feedback" id="annual-budget-dialog-feedback" role="status" aria-live="polite" hidden></p>
+                <button type="submit">Ajouter un poste</button>
+              </form>
+            </dialog>
+            <dialog class="budget-dialog" id="budget-section-dialog" aria-labelledby="budget-section-dialog-title">
+              <div class="budget-dialog-heading"><h2 id="budget-section-dialog-title">Créer un groupe</h2><button type="button" class="secondary-button budget-dialog-close" aria-label="Fermer">×</button></div>
+              <form class="budget-section-form" id="budget-section-form">
               <label>Nom du groupe<input id="budget-section-name" maxlength="100" required></label>
               <div class="budget-section-post-picker">
                 <span id="budget-section-posts-label">Postes à regrouper</span>
@@ -192,8 +201,10 @@ class KontaApp extends HTMLElement {
                     aria-label="Postes à regrouper" hidden></div>
                 </div>
               </div>
-              <button type="submit" class="secondary-button budget-section-submit" id="budget-section-save">Créer un groupe</button>
-            </form>
+                <p class="feedback" id="budget-section-dialog-feedback" role="status" aria-live="polite" hidden></p>
+                <button type="submit" class="secondary-button budget-section-submit" id="budget-section-save">Créer un groupe</button>
+              </form>
+            </dialog>
             <p class="feedback" id="budget-section-feedback" role="status" aria-live="polite" hidden></p>
             <p class="feedback" id="annual-budget-feedback" role="status" aria-live="polite" hidden></p>
             <div class="table-wrap annual-budget-table-wrap">
@@ -515,13 +526,30 @@ class KontaApp extends HTMLElement {
     this.shadowRoot.querySelector("#transaction-detail-form").addEventListener("submit", event => this.saveTransactionDetails(event));
     this.shadowRoot.querySelector("#annual-budget-form").addEventListener("submit", event => this.createAnnualBudgetPost(event));
     this.shadowRoot.querySelector("#budget-section-form").addEventListener("submit", event => this.saveBudgetSection(event));
+    const postDialog = this.shadowRoot.querySelector("#annual-budget-post-dialog");
+    const sectionDialog = this.shadowRoot.querySelector("#budget-section-dialog");
+    this.shadowRoot.querySelector("#open-annual-budget-post").addEventListener("click", () => {
+      this.shadowRoot.querySelector("#annual-budget-dialog-feedback").hidden = true;
+      postDialog.showModal();
+      this.shadowRoot.querySelector("#annual-budget-post-name").focus();
+    });
+    this.shadowRoot.querySelector("#open-budget-section").addEventListener("click", () => {
+      this.editingBudgetSectionId = null;
+      this.shadowRoot.querySelector("#budget-section-form").reset();
+      this.setBudgetSectionFeedback("");
+      this.renderBudgetSectionForm([]);
+      sectionDialog.showModal();
+      this.shadowRoot.querySelector("#budget-section-name").focus();
+    });
+    for (const dialog of [postDialog, sectionDialog]) {
+      dialog.querySelector(".budget-dialog-close").addEventListener("click", () => dialog.close());
+    }
+    sectionDialog.addEventListener("close", () => this.closeBudgetSectionPicker());
     const sectionPicker = this.shadowRoot.querySelector("#budget-section-posts-toggle");
     const sectionOptions = this.shadowRoot.querySelector("#budget-section-post-options");
     sectionPicker.addEventListener("click", () => {
       sectionOptions.hidden = !sectionOptions.hidden;
       sectionPicker.setAttribute("aria-expanded", String(!sectionOptions.hidden));
-      this.shadowRoot.querySelector(".annual-budget-panel")
-        .classList.toggle("section-picker-open", !sectionOptions.hidden);
     });
     sectionOptions.addEventListener("change", () => this.updateBudgetSectionPickerLabel());
     sectionOptions.addEventListener("keydown", event => {
@@ -813,7 +841,6 @@ class KontaApp extends HTMLElement {
       button.setAttribute("aria-pressed", String(account.id === this.selectedAccountId));
       container.append(button);
     }
-    this.renderBudgetCommonAccount();
   }
 
   async selectAccount(id) {
@@ -953,7 +980,6 @@ class KontaApp extends HTMLElement {
       for (const account of accounts.filter(item => item.isActive)) select.append(this.option(account.id, account.name));
       const common = accounts.find(account => account.isCommon);
       select.value = common?.id ?? "";
-      this.renderBudgetCommonAccount();
       const selected = accounts.find(account => account.id === this.selectedAccountId);
       if (!selected) {
         status.textContent = accounts.length
@@ -1120,6 +1146,8 @@ class KontaApp extends HTMLElement {
 
     this.shadowRoot.querySelector("#budget-section-save").textContent =
       section ? "Enregistrer le groupe" : "Créer un groupe";
+    this.shadowRoot.querySelector("#budget-section-dialog-title").textContent =
+      section ? "Modifier le groupe" : "Créer un groupe";
     postOptions.replaceChildren();
     for (const [type, label] of [["Income", "Revenus"], ["Expense", "Dépenses"], ["Savings", "Épargne déjà sélectionnée"]]) {
       const group = posts.filter(post => post.type === type);
@@ -1165,7 +1193,6 @@ class KontaApp extends HTMLElement {
     const options = this.shadowRoot.querySelector("#budget-section-post-options");
     options.hidden = true;
     this.shadowRoot.querySelector("#budget-section-posts-toggle").setAttribute("aria-expanded", "false");
-    this.shadowRoot.querySelector(".annual-budget-panel").classList.remove("section-picker-open");
   }
 
   async saveBudgetSection(event) {
@@ -1206,6 +1233,7 @@ class KontaApp extends HTMLElement {
       this.renderBudgetSectionForm();
       this.renderAnnualBudget();
       this.renderAnnualBudgetMonth();
+      this.shadowRoot.querySelector("#budget-section-dialog").close();
     } catch (exception) {
       this.setBudgetSectionFeedback(exception.message, true);
     } finally {
@@ -1222,6 +1250,8 @@ class KontaApp extends HTMLElement {
       this.editingBudgetSectionId = section.id;
       this.shadowRoot.querySelector("#budget-section-name").value = section.name;
       this.renderBudgetSectionForm(section.postIds);
+      this.setBudgetSectionFeedback("");
+      this.shadowRoot.querySelector("#budget-section-dialog").showModal();
       this.shadowRoot.querySelector("#budget-section-name").focus();
       return;
     }
@@ -1257,10 +1287,11 @@ class KontaApp extends HTMLElement {
   }
 
   setBudgetSectionFeedback(message, isError = false) {
-    const feedback = this.shadowRoot.querySelector("#budget-section-feedback");
-    feedback.textContent = message;
-    feedback.classList.toggle("error", isError);
-    feedback.hidden = !message;
+    for (const feedback of this.shadowRoot.querySelectorAll("#budget-section-feedback, #budget-section-dialog-feedback")) {
+      feedback.textContent = message;
+      feedback.classList.toggle("error", isError);
+      feedback.hidden = !message;
+    }
   }
 
   renderAnnualBudget() {
@@ -1619,7 +1650,7 @@ class KontaApp extends HTMLElement {
       ["Income", "Total revenus"],
       ["Expense", "Total dépenses"],
       ["Savings", "Total épargne prévue"],
-      ["Available", "Total du mois"]
+      ["Available", "Total"]
     ];
     const foot = this.shadowRoot.querySelector("#annual-budget-foot");
     foot.replaceChildren();
@@ -1984,9 +2015,13 @@ class KontaApp extends HTMLElement {
       nameInput.value = "";
       await Promise.all([this.loadAnnualBudget(), this.loadMapping()]);
       this.setAnnualBudgetFeedback(`Poste « ${result.name} » ajouté.`);
-      nameInput.focus();
+      this.shadowRoot.querySelector("#annual-budget-post-dialog").close();
     } catch (exception) {
       this.setAnnualBudgetFeedback(exception.message, true);
+      const feedback = this.shadowRoot.querySelector("#annual-budget-dialog-feedback");
+      feedback.textContent = exception.message;
+      feedback.classList.add("error");
+      feedback.hidden = false;
     }
   }
 
@@ -3025,7 +3060,6 @@ class KontaApp extends HTMLElement {
   }
 
   renderPhase2Data() {
-    this.renderBudgetCommonAccount();
     this.renderCategoryOptions(this.shadowRoot.querySelector("#rule-category"));
     this.renderCategoryOptions(this.shadowRoot.querySelector("#summary-category"), "Toutes les catégories");
     const accountSelect = this.shadowRoot.querySelector("#summary-account");
@@ -3037,12 +3071,6 @@ class KontaApp extends HTMLElement {
     this.renderCategoryRules();
     this.renderCategories();
     this.renderBalanceForm();
-  }
-
-  renderBudgetCommonAccount() {
-    const account = this.accounts.find(item => item.id === this.selectedAccountId);
-    this.shadowRoot.querySelector("#budget-common-account").textContent =
-      account ? `Compte : ${account.name}` : "Aucun compte sélectionné";
   }
 
   renderCategoryOptions(select, placeholder = "Choisir une catégorie") {

@@ -282,8 +282,14 @@ button:disabled { cursor: wait; opacity: .65; }
 .summary-total strong { font-family: "DM Mono", monospace; font-size: clamp(17px, 2vw, 23px); letter-spacing: -.04em; overflow-wrap: anywhere; }
 .summary-total small { color: var(--muted); font-size: 10px; }
 .annual-budget-panel { margin-bottom: 24px; overflow: hidden; }
-.annual-budget-heading { min-height: 82px; }
-.annual-budget-heading h2 { font-size: 19px; letter-spacing: -.03em; }
+.annual-budget-heading { gap: 12px; justify-content: flex-end; min-height: 64px; }
+.budget-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.budget-heading-actions button { width: auto; }
+.budget-dialog { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); max-height: calc(100vh - 32px); max-width: calc(100vw - 32px); overflow-y: auto; padding: 0; width: 420px; }
+.budget-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.budget-dialog-heading { align-items: center; display: flex; justify-content: space-between; padding: 16px 22px 0; }
+.budget-dialog-heading h2 { font-size: 17px; margin: 0; }
+.budget-dialog-close { font-size: 22px; line-height: 1; min-height: 32px; padding: 0; width: 32px; }
 .budget-year-label, .budget-month-label { align-items: center; color: var(--muted); display: flex; font-size: 11px; font-weight: 700; gap: 8px; }
 .budget-year-label input, .budget-year-label select, .budget-month-label select {
   background: var(--field);
@@ -299,7 +305,7 @@ button:disabled { cursor: wait; opacity: .65; }
 .budget-year-label input { appearance: textfield; -moz-appearance: textfield; text-align: center; width: 72px; }
 .budget-year-label input::-webkit-inner-spin-button, .budget-year-label input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .budget-year-label button { font-size: 18px; line-height: 1; min-height: 38px; padding: 0 12px; }
-.annual-budget-form { align-items: end; background: var(--surface-subtle); border-bottom: 1px solid var(--line); border-top: 1px solid var(--line); display: grid; gap: 12px; grid-template-columns: minmax(180px, 1fr) minmax(150px, .5fr) minmax(160px, .6fr) auto; padding: 16px 22px; }
+.annual-budget-form { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); padding: 16px 22px 22px; }
 .annual-budget-form label { color: var(--muted); display: grid; font-size: 11px; font-weight: 700; gap: 6px; }
 .annual-budget-form input, .annual-budget-form select {
   background: var(--field);
@@ -314,7 +320,7 @@ button:disabled { cursor: wait; opacity: .65; }
   width: 100%;
 }
 .annual-budget-form button { min-height: 40px; min-width: 190px; width: 100%; white-space: nowrap; }
-.budget-section-form { align-items: end; background: var(--surface-subtle); border-bottom: 1px solid var(--line); display: grid; gap: 12px; grid-template-columns: minmax(180px, 1fr) minmax(150px, .5fr) minmax(190px, .6fr) auto; padding: 14px 22px; position: relative; z-index: 2; }
+.budget-section-form { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); padding: 16px 22px 22px; position: relative; }
 .budget-section-form > label { color: var(--muted); display: grid; font-size: 11px; font-weight: 700; gap: 6px; }
 .budget-section-form input:not([type="checkbox"]) { background: var(--field); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font: inherit; font-size: 12px; min-height: 40px; min-width: 0; padding: 0 9px; width: 100%; }
 .budget-section-post-picker { color: var(--muted); display: grid; font-size: 11px; font-weight: 700; gap: 6px; min-width: 0; }
@@ -322,7 +328,7 @@ button:disabled { cursor: wait; opacity: .65; }
 .budget-section-multiselect-trigger { align-items: center; background: var(--field); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); display: flex; font: inherit; font-size: 12px; gap: 8px; justify-content: space-between; min-height: 40px; min-width: 0; padding: 0 9px; text-align: left; width: 100%; }
 .budget-section-multiselect-trigger:hover, .budget-section-multiselect-trigger[aria-expanded="true"] { background: var(--field); border-color: var(--wine); color: var(--ink); }
 .budget-section-multiselect-trigger > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.budget-section-post-options { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 8px 20px rgba(0, 0, 0, .2); color: var(--ink); left: 0; max-height: 260px; min-width: 100%; overflow-y: auto; padding: 8px; position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; }
+.budget-section-post-options { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); margin-top: 4px; max-height: 180px; overflow-y: auto; padding: 8px; }
 .budget-section-post-options strong { color: var(--wine-dark); display: block; font-size: 10px; margin: 6px 0 4px; }
 .budget-section-post-option { align-items: start; border-radius: 3px; color: var(--ink); display: flex; font-size: 11px; font-weight: 400; gap: 8px; padding: 5px 4px; }
 .budget-section-post-option:hover { background: var(--surface-subtle); }
@@ -330,10 +336,9 @@ button:disabled { cursor: wait; opacity: .65; }
 .budget-section-post-option input:disabled + span { color: var(--muted); }
 .budget-section-post-options p { color: var(--muted); font-size: 11px; margin: 4px; }
 .budget-section-form button { min-height: 40px; white-space: nowrap; }
-.budget-section-submit { grid-column: 3; min-width: 190px; width: 100%; }
-.budget-section-form button.budget-section-submit { background: #304d91; border: 1px solid #304d91; color: #fff; }
-.budget-section-form button.budget-section-submit:hover { background: #253e7c; border-color: #253e7c; color: #fff; }
-.annual-budget-panel.section-picker-open { overflow: visible; position: relative; z-index: 5; }
+.budget-section-submit { min-width: 190px; width: 100%; }
+.budget-section-form button.budget-section-submit, #open-budget-section { background: #304d91; border: 1px solid #304d91; color: #fff; }
+.budget-section-form button.budget-section-submit:hover, #open-budget-section:hover { background: #253e7c; border-color: #253e7c; color: #fff; }
 .budget-section-row-actions { align-items: center; display: inline-flex; gap: 5px; justify-content: flex-end; }
 .budget-section-row-actions .icon-button { background: transparent; border: 1px solid transparent; border-radius: 6px; color: #304d91; height: 28px; min-height: 28px; transition: background-color .15s, border-color .15s, color .15s; width: 28px; }
 .budget-section-row-actions .icon-button:hover, .budget-section-row-actions .icon-button:focus-visible { background: rgba(48, 77, 145, .14); border-color: rgba(48, 77, 145, .14); color: #304d91; }
@@ -350,6 +355,7 @@ main[data-current-page="budget"] { max-width: 1560px; }
 .budget-monthly-panel .budget-monthly-review { border-top: 0; margin-top: 0; }
 .annual-budget-table { min-width: 1450px; }
 .annual-budget-table th { background: var(--surface-subtle); padding-left: 6px; padding-right: 6px; white-space: nowrap; }
+.annual-budget-table thead th { font-size: 12px; letter-spacing: 0; text-align: center; }
 .annual-budget-table th:first-child { min-width: 200px; }
 .annual-budget-table td { padding: 7px 8px; }
 .annual-budget-table input, .annual-budget-table select {
@@ -577,8 +583,8 @@ main[data-current-page="budget"] { max-width: 1560px; }
 :host([data-theme="dark"]) .budget-section-row.custom td { background: #252e47; color: #b6c5ff; }
 :host([data-theme="dark"]) .budget-section-submit { background: #304d91; border-color: #304d91; color: #fff; }
 :host([data-theme="dark"]) .budget-section-submit:hover { background: #253e7c; border-color: #253e7c; color: #fff; }
-:host([data-theme="dark"]) .budget-section-form button.budget-section-submit { background: #252e47; border: 1px solid #596a9a; color: #b6c5ff; }
-:host([data-theme="dark"]) .budget-section-form button.budget-section-submit:hover { background: #354463; border-color: #596a9a; color: #b6c5ff; }
+:host([data-theme="dark"]) .budget-section-form button.budget-section-submit, :host([data-theme="dark"]) #open-budget-section { background: #252e47; border: 1px solid #596a9a; color: #b6c5ff; }
+:host([data-theme="dark"]) .budget-section-form button.budget-section-submit:hover, :host([data-theme="dark"]) #open-budget-section:hover { background: #354463; border-color: #596a9a; color: #b6c5ff; }
 :host([data-theme="dark"]) .budget-section-multiselect-trigger { background: var(--field); border-color: var(--line); color: var(--ink); }
 :host([data-theme="dark"]) .annual-budget-table tfoot .budget-carry-forward-row th,
 :host([data-theme="dark"]) .annual-budget-table tfoot .budget-carry-forward-row td { background: #1c2438; color: #9db4ee; }
@@ -604,13 +610,13 @@ main[data-current-page="budget"] { max-width: 1560px; }
   .import-panel { order: -1; }
   .summary-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .summary-filters button { grid-column: 1 / -1; width: 100%; }
-  .annual-budget-form { grid-template-columns: 1fr 1fr; padding-left: 16px; padding-right: 16px; }
+  .annual-budget-form { padding-left: 16px; padding-right: 16px; }
   .annual-budget-form button { grid-column: 1 / -1; width: 100%; }
   .budget-section-form { grid-template-columns: 1fr; padding-left: 16px; padding-right: 16px; }
   .budget-section-submit { grid-column: 1; }
   .budget-section-form button { width: 100%; }
-  .budget-section-post-options { bottom: calc(100% + 4px); top: auto; }
   .annual-budget-table { min-width: 0; table-layout: fixed; }
+  .annual-budget-table thead th { overflow-wrap: anywhere; white-space: normal; }
   .annual-budget-table th:first-child, .annual-budget-table td:first-child { min-width: 0; width: 28%; }
   .annual-budget-table th:nth-child(2), .annual-budget-table td:nth-child(2) { width: 20%; }
   .annual-budget-table th:nth-child(3), .annual-budget-table td:nth-child(3) { width: 20%; }
@@ -652,7 +658,7 @@ main[data-current-page="budget"] { max-width: 1560px; }
   .rules-intro { padding-left: 16px; padding-right: 16px; }
   .account-setup, .preview-actions { padding-left: 16px; padding-right: 16px; }
   .summary-filters, .rule-form { padding-left: 16px; padding-right: 16px; }
-  .annual-budget-heading { align-items: center; gap: 8px; padding: 12px 16px; }
+  .annual-budget-heading { align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
   .budget-monthly-heading { align-items: start; flex-direction: column; gap: 8px; padding-left: 16px; padding-right: 16px; }
   .budget-monthly-totals { grid-template-columns: 1fr; padding-left: 16px; padding-right: 16px; }
   .budget-unassigned { margin-left: 16px; margin-right: 16px; }
