@@ -1,7 +1,7 @@
 
 # Architecture proposée
 
-Résumé de l'architecture DDD pour l'application Konta (backend .NET 8 + frontend Web Components PWA).
+Résumé de l'architecture DDD pour l'application Konta (backend .NET 10 + frontend Web Components PWA).
 
 Arborescence projet (schéma simplifié) :
 
