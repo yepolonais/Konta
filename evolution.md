@@ -11,3 +11,26 @@ Je veux pouvoir ouvrir au 18 novembre mon budget , voir quelles opérations sont
 
 JE veux une nouvelle section Dépense diverses dans le budget, avec les dépenses qui n'arrivent pas forcément tous les mois.
 On conserve une section Dépenses varibles "récurrentes"
+
+## Mise en place de l'authentification
+
+L'accès à Konta nécessitera une connexion. Il n'y aura pas d'accès anonyme, y compris au compte commun.
+
+### Utilisateurs et permissions
+
+- L'administrateur crée les utilisateurs et gère les permissions du compte commun.
+- Pour chaque utilisateur, le compte commun peut être inaccessible, accessible en lecture seule ou accessible en lecture et écriture. L'écriture implique la lecture.
+- Chaque compte privé est accessible en lecture et écriture à son propriétaire. Un nouveau compte créé lors d'un import CSV appartient à l'utilisateur connecté et est privé par défaut.
+- Le rôle d'administrateur ne donne pas automatiquement accès aux comptes privés des autres utilisateurs ; un accès nécessite une autorisation explicite.
+- La désignation ou le changement du compte commun est réservé à l'administrateur, afin de ne pas rendre un compte privé accessible par accident.
+
+### Solution technique envisagée
+
+- Utiliser ASP.NET Core Identity avec SQLite pour gérer les utilisateurs et les mots de passe hachés, sans inscription publique ni service externe.
+- Authentifier le navigateur par un cookie de session protégé et `HttpOnly`, sans stocker le mot de passe dans le navigateur. Prévoir la déconnexion, l'expiration des sessions et la protection contre les requêtes CSRF.
+- Ajouter un propriétaire aux comptes privés et une table de permissions pour le compte commun. Créer le premier administrateur par une procédure locale sécurisée, sans mot de passe par défaut.
+- Centraliser les règles d'autorisation côté serveur et les appliquer à toutes les lectures et modifications, y compris par identifiant direct, aux imports, aux virements et aux synthèses. L'en-tête `X-Konta-Account` reste un sélecteur de compte et ne constitue pas une preuve d'accès.
+- Adapter l'interface : connexion, affichage des seuls comptes accessibles et gestion des utilisateurs et permissions par l'administrateur.
+- Revoir les catégories, règles et paramètres d'import actuellement partagés pour éviter les fuites ou modifications inattendues entre utilisateurs.
+- Sauvegarder la base avant migration et attribuer explicitement les comptes privés existants à leur propriétaire, notamment Yepo à l'administrateur. Tester les accès autorisés et refusés.
+- Pour le futur serveur Linux, utiliser HTTPS, limiter les tentatives de connexion et conserver les clés nécessaires aux cookies. Protéger également la base et ses sauvegardes : une personne ayant accès aux fichiers du serveur peut lire les données.

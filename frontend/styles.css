@@ -403,11 +403,13 @@ main[data-current-page="budget"] { max-width: 1560px; }
 .budget-transaction-details { margin-top: 6px; }
 .budget-transaction-details summary { font-size: 10px; }
 .budget-transaction-details table { margin-top: 8px; min-width: 580px; }
-.budget-unassigned { background: var(--surface-subtle); border: 1px solid var(--line); border-radius: 5px; margin: 16px 22px 22px; padding: 12px; }
+.budget-unassigned { background: var(--surface-subtle); border: 1px solid var(--line); border-radius: 5px; margin: 0 0 22px; padding: 12px; }
+.budget-unassigned .budget-transaction-details { overflow-x: auto; }
 .budget-unassigned-heading { display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between; }
 .budget-unassigned-heading strong { color: var(--coral); font-size: 12px; }
 .budget-unassigned-heading span, .budget-unassigned p { color: var(--muted); font-size: 11px; }
 .budget-unassigned p { margin: 8px 0 0; }
+.budget-unassigned .feedback.error { color: var(--coral); }
 .budget-section-row th { background: var(--surface-accent); color: var(--wine-dark); font-size: 10px; padding: 10px 12px; }
 .budget-section-row.income th { background: var(--positive-soft); color: var(--positive); }
 .budget-section-row.savings th { background: #eeeaf4; color: #66577f; }
@@ -457,6 +459,9 @@ main[data-current-page="budget"] { max-width: 1560px; }
 .transaction-details dd { font-size: 12px; margin: 2px 0 0; }
 .transaction-open { height: 28px; min-height: 28px; width: 28px; }
 .transaction-open svg { height: 14px; width: 14px; }
+.transaction-mapping { height: 28px; min-height: 28px; width: 28px; }
+.transaction-actions { white-space: nowrap; }
+.transaction-actions .transaction-mapping { margin-right: 6px; }
 .transaction-detail-panel > .panel-head { gap: 12px; }
 .transaction-detail-panel > .panel-head button { width: auto; }
 .transaction-detail-panel > .feedback, .transaction-detail-summary { margin: 16px 22px; }
@@ -466,6 +471,7 @@ main[data-current-page="budget"] { max-width: 1560px; }
 .transaction-detail-fields label, .transaction-detail-post { color: var(--muted); display: grid; font-size: 11px; font-weight: 700; gap: 6px; }
 .transaction-detail-fields input, .transaction-detail-fields select { background: var(--field); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font: inherit; font-size: 12px; min-height: 40px; min-width: 0; padding: 0 9px; width: 100%; }
 .transaction-detail-post strong { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.transaction-detail-post-value { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
 .transaction-detail-panel form > button { width: auto; }
 .transactions-pagination { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-end; padding: 16px 22px; }
 .transactions-pagination label { align-items: center; color: var(--muted); display: flex; font-size: 12px; gap: 8px; margin-right: auto; }
@@ -653,7 +659,6 @@ main[data-current-page="budget"] { max-width: 1560px; }
   .summary-filters, .rule-form { padding-left: 16px; padding-right: 16px; }
   .annual-budget-heading { align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
   .budget-monthly-heading { padding-left: 16px; padding-right: 16px; }
-  .budget-unassigned { margin-left: 16px; margin-right: 16px; }
   .summary-totals { grid-template-columns: 1fr; padding-left: 16px; padding-right: 16px; }
   .summary-total { padding: 11px 13px; }
   .rule-item { align-items: start; flex-direction: column; padding-left: 16px; padding-right: 16px; }

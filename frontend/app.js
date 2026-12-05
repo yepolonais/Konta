@@ -155,6 +155,9 @@ class KontaApp extends HTMLElement {
             </span>
             <button type="button" class="secondary-button heading-action" id="return-import" hidden>← Retour à Import CSV</button>
           </div>
+          <div data-page="monthly" hidden>
+            <div class="budget-unassigned" id="budget-unassigned" hidden></div>
+          </div>
           <section class="panel annual-budget-panel" id="budget" data-page="budget" aria-label="Budget">
             <div class="panel-head annual-budget-heading">
               <div class="budget-heading-actions">
@@ -240,7 +243,6 @@ class KontaApp extends HTMLElement {
                 </table>
               </div>
               <p class="budget-section-note">* Total partiel : au moins un poste n’a pas de prévision pour la période.</p>
-              <div class="budget-unassigned" id="budget-unassigned" hidden></div>
             </section>
           </section>
           <section class="panel summary-panel" id="summary" data-page="summary" aria-labelledby="summary-title">
@@ -312,7 +314,7 @@ class KontaApp extends HTMLElement {
                   <label>Libellé personnel<input name="description" id="transaction-detail-description" maxlength="200"></label>
                   <label>Mois comptable<select name="budgetMonth" id="transaction-detail-month" required></select></label>
                   <label>Année comptable<input name="budgetYear" id="transaction-detail-year" type="number" min="1" max="9998" required></label>
-                  <div class="transaction-detail-post"><span>Poste budgétaire</span><strong id="transaction-detail-post"></strong></div>
+                  <div class="transaction-detail-post"><span>Poste budgétaire</span><div class="transaction-detail-post-value"><strong id="transaction-detail-post"></strong><button type="button" class="secondary-button icon-button transaction-mapping" id="transaction-detail-open-mapping" title="Rapprocher l’opération" aria-label="Rapprocher l’opération" hidden></button></div></div>
                 </div>
                 <p class="transaction-detail-help">Le poste budgétaire est défini dans le rapprochement. Pour une catégorie multi-postes, il est choisi individuellement dans l’écran Rapprochement.</p>
                 <button type="submit" id="transaction-detail-save">Enregistrer</button>
@@ -515,6 +517,12 @@ class KontaApp extends HTMLElement {
     });
     this.shadowRoot.querySelector("#transaction-return").addEventListener("click", () => {
       window.location.hash = this.transactionReturnPage;
+    });
+    const detailMapping = this.shadowRoot.querySelector("#transaction-detail-open-mapping");
+    detailMapping.append(this.mappingLinkIcon());
+    detailMapping.addEventListener("click", () => {
+      const transaction = this.transactions.find(item => item.id.toLowerCase() === this.transactionDetailId?.toLowerCase());
+      if (transaction) this.openTransactionMapping(transaction, this.shadowRoot.querySelector("#transaction-detail-feedback"), true);
     });
     this.shadowRoot.querySelector("#transaction-detail-form").addEventListener("submit", event => this.saveTransactionDetails(event));
     this.shadowRoot.querySelector("#annual-budget-form").addEventListener("submit", event => this.createAnnualBudgetPost(event));
@@ -1844,9 +1852,14 @@ class KontaApp extends HTMLElement {
       const amount = document.createElement("span");
       amount.textContent = `Revenus ${this.formatCurrency(summary.unassignedIncomeTotal)} · Dépenses ${this.formatCurrency(summary.unassignedExpenseTotal)}`;
       heading.append(title, amount);
-      const details = this.budgetTransactionDetails(summary.unassignedTransactions, "Voir les opérations à rapprocher");
+      const feedback = document.createElement("p");
+      feedback.className = "feedback error";
+      feedback.setAttribute("role", "status");
+      feedback.setAttribute("aria-live", "polite");
+      feedback.hidden = true;
+      const details = this.budgetTransactionDetails(summary.unassignedTransactions, "Voir les opérations à rapprocher", feedback);
       details.open = unassignedOpen;
-      unassigned.append(heading, details);
+      unassigned.append(heading, feedback, details);
       const help = document.createElement("p");
       help.textContent = "Rattachez leurs catégories au poste correspondant dans la colonne « Catégories réelles » du suivi mensuel pour les inclure dans les comparaisons.";
       unassigned.append(help);
@@ -1898,7 +1911,7 @@ class KontaApp extends HTMLElement {
     }
   }
 
-  budgetTransactionDetails(transactions, summaryText) {
+  budgetTransactionDetails(transactions, summaryText, mappingFeedback = null) {
     const details = document.createElement("details");
     details.className = "budget-transaction-details";
     const summary = document.createElement("summary");
@@ -1912,7 +1925,7 @@ class KontaApp extends HTMLElement {
     }
     head.append(header);
     const tableBody = document.createElement("tbody");
-    for (const transaction of transactions) tableBody.append(this.transactionRow(transaction, this.transactionOpenCell(transaction)));
+    for (const transaction of transactions) tableBody.append(this.transactionRow(transaction, this.transactionOpenCell(transaction, mappingFeedback)));
     table.append(head, tableBody);
     details.append(table);
     return details;
@@ -2110,15 +2123,7 @@ class KontaApp extends HTMLElement {
       button.dataset.attachCategory = "";
       button.title = "Rattacher au poste";
       button.setAttribute("aria-label", `Rattacher la catégorie ${orphan.name} au poste choisi`);
-      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      icon.setAttribute("viewBox", "0 0 24 24");
-      icon.setAttribute("aria-hidden", "true");
-      for (const definition of ["M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1", "M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"]) {
-        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        path.setAttribute("d", definition);
-        icon.append(path);
-      }
-      button.append(icon);
+      button.append(this.mappingLinkIcon());
       const heading = document.createElement("div");
       heading.className = "mapping-orphan-heading";
       heading.append(name, detail, this.multiPostButton(orphan));
@@ -2157,6 +2162,7 @@ class KontaApp extends HTMLElement {
         for (const category of post.categories) {
           const pill = document.createElement("span");
           pill.className = "mapping-pill";
+          pill.dataset.categoryId = category.id;
           pill.append(document.createTextNode(category.name));
           const remove = document.createElement("button");
           remove.type = "button";
@@ -2191,6 +2197,7 @@ class KontaApp extends HTMLElement {
     for (const category of this.mappingMultiCategories) {
       const section = document.createElement("section");
       section.className = "panel mapping-multi-section";
+      section.dataset.categoryId = category.id;
       const heading = document.createElement("div");
       heading.className = "panel-head";
       const title = document.createElement("h2");
@@ -2759,11 +2766,62 @@ class KontaApp extends HTMLElement {
     const post = this.mappingPosts.find(item => item.id === transaction.budgetPostId);
     this.shadowRoot.querySelector("#transaction-detail-post").textContent =
       post?.name ?? transaction.budgetPostId ?? "À rapprocher";
+    this.shadowRoot.querySelector("#transaction-detail-open-mapping").hidden = Boolean(transaction.budgetPostId);
+  }
+
+  async openTransactionMapping(transaction, feedback, confirmChanges = false) {
+    const showError = message => {
+      feedback.className = "feedback error";
+      feedback.textContent = message;
+      feedback.hidden = false;
+    };
+    if (transaction.accountId !== this.selectedAccountId) {
+      showError("Sélectionnez le compte de cette opération avant de la rapprocher.");
+      return;
+    }
+    if (!transaction.categoryId) {
+      showError(confirmChanges
+        ? "Choisissez et enregistrez d’abord une catégorie pour cette opération."
+        : "Ouvrez l’opération, puis choisissez et enregistrez d’abord une catégorie.");
+      return;
+    }
+    if (confirmChanges) {
+      const form = this.shadowRoot.querySelector("#transaction-detail-form");
+      const changed = form.querySelector("#transaction-detail-category").value !== transaction.categoryId
+        || form.querySelector("#transaction-detail-description").value !== (transaction.budgetDescription ?? "")
+        || Number(form.querySelector("#transaction-detail-month").value) !== transaction.budgetMonth
+        || Number(form.querySelector("#transaction-detail-year").value) !== transaction.budgetYear;
+      if (changed && !window.confirm("Les modifications de cette opération ne sont pas enregistrées. Aller au rapprochement sans les enregistrer ?")) return;
+    }
+
+    window.history.pushState(null, "", "#mapping");
+    this.showPage("mapping");
+    this.setMappingFeedback("");
+    if (!await this.loadMapping() || this.currentPage !== "mapping") return;
+    const orphan = [...this.shadowRoot.querySelectorAll(".mapping-orphan")]
+      .find(row => row.dataset.categoryId === transaction.categoryId);
+    const multiSection = [...this.shadowRoot.querySelectorAll(".mapping-multi-section")]
+      .find(section => section.dataset.categoryId === transaction.categoryId);
+    const multiTransaction = multiSection && [...multiSection.querySelectorAll(".mapping-multi-transaction")]
+      .find(row => row.dataset.transactionId === transaction.id);
+    const mappedCategory = [...this.shadowRoot.querySelectorAll(".mapping-pill")]
+      .find(pill => pill.dataset.categoryId === transaction.categoryId);
+    const target = orphan ?? multiTransaction ?? mappedCategory;
+    if (!target) {
+      this.setMappingFeedback("Cette catégorie ou opération n’est plus à rapprocher. Actualisez les données de l’opération.", true);
+      return;
+    }
+    target.scrollIntoView({ block: "center" });
+    if (target === mappedCategory) {
+      this.setMappingFeedback("Cette catégorie est déjà rattachée à un poste. Vérifiez que le poste correspond au type de l’opération.", true);
+    }
+    target.querySelector(target === mappedCategory ? "button" : ".mapping-post-picker summary").focus({ preventScroll: true });
   }
 
   async saveTransactionDetails(event) {
     event.preventDefault();
     const button = this.shadowRoot.querySelector("#transaction-detail-save");
+    const mappingButton = this.shadowRoot.querySelector("#transaction-detail-open-mapping");
     const feedback = this.shadowRoot.querySelector("#transaction-detail-feedback");
     const id = this.transactionDetailId;
     const category = this.shadowRoot.querySelector("#transaction-detail-category");
@@ -2777,6 +2835,7 @@ class KontaApp extends HTMLElement {
       budgetYear: Number(year.value)
     };
     button.disabled = true;
+    mappingButton.disabled = true;
     category.disabled = true;
     description.disabled = true;
     month.disabled = true;
@@ -2807,6 +2866,7 @@ class KontaApp extends HTMLElement {
       feedback.hidden = false;
     } finally {
       button.disabled = false;
+      mappingButton.disabled = false;
       category.disabled = false;
       description.disabled = false;
       month.disabled = false;
@@ -3805,12 +3865,35 @@ class KontaApp extends HTMLElement {
     return row;
   }
 
-  transactionOpenCell(transaction) {
+  transactionOpenCell(transaction, mappingFeedback = null) {
     const cell = document.createElement("td");
+    if (mappingFeedback) {
+      cell.className = "transaction-actions";
+      const mapping = document.createElement("button");
+      mapping.type = "button";
+      mapping.className = "secondary-button icon-button transaction-mapping";
+      mapping.title = "Rapprocher l’opération";
+      mapping.setAttribute("aria-label", `Rapprocher l’opération ${transaction.budgetDescription || transaction.details || transaction.label}`);
+      mapping.append(this.mappingLinkIcon());
+      mapping.addEventListener("click", () => this.openTransactionMapping(transaction, mappingFeedback));
+      cell.append(mapping);
+    }
     const button = this.transactionOpenButton(transaction);
     button.addEventListener("click", () => this.openTransaction(transaction.id));
     cell.append(button);
     return cell;
+  }
+
+  mappingLinkIcon() {
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    for (const definition of ["M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1", "M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"]) {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", definition);
+      icon.append(path);
+    }
+    return icon;
   }
 
   transactionOpenButton(transaction) {
