@@ -355,14 +355,13 @@ class KontaApp extends HTMLElement {
                 <div class="projection-totals" id="projection-totals"></div>
                 <p class="projection-note">Projection indicative calculée à partir des opérations importées et du budget restant. Grille : 200 € ; repères principaux : 1 000 €.</p>
                 <p id="projection-warning" class="projection-note"></p>
-                <div class="projection-chart-wrap"><svg id="projection-chart" role="img" aria-label="Évolution du solde connu et projection jusqu’à la fin du mois"></svg></div>
-                <div class="projection-breakdown">
-                  <h3>Détail du solde prévisionnel</h3>
-                  <table class="projection-breakdown-table">
-                    <thead><tr><th scope="col">Poste</th><th scope="col">Type</th><th scope="col">Montant restant</th></tr></thead>
-                    <tbody id="projection-breakdown-body"></tbody>
-                    <tfoot id="projection-breakdown-foot"></tfoot>
-                  </table>
+                <div class="projection-visual">
+                  <div class="projection-chart-wrap"><svg id="projection-chart" role="img" aria-label="Évolution du solde connu et projection jusqu’à la fin du mois"></svg></div>
+                  <section class="projection-expected" aria-labelledby="projection-expected-title">
+                    <h3 id="projection-expected-title">Opérations attendues</h3>
+                    <ul id="projection-expected-list"></ul>
+                    <p id="projection-expected-empty" class="projection-note" hidden>Aucun montant restant calculé.</p>
+                  </section>
                 </div>
               </div>
             </div>
@@ -1012,32 +1011,32 @@ class KontaApp extends HTMLElement {
     };
     const [year, month, day] = projection.today.split("-").map(Number);
     const days = new Date(year, month, 0).getDate();
-    const x = value => 85 + (value - 1) * 710 / (days - 1);
+    const x = value => 50 + (value - 1) * 745 / (days - 1);
     const values = [0, ...projection.history.map(point => point.balance), projection.currentBalance, projection.projectedBalance];
     const min = Math.floor(Math.min(...values) / 200) * 200 - 200;
     const max = Math.ceil(Math.max(...values) / 200) * 200 + 200;
     const plotHeight = Math.max(600, Math.min(3000, (max - min) / 200 * 18));
     const bottom = 30 + plotHeight;
     const y = value => bottom - (value - min) * plotHeight / (max - min);
-    svg.setAttribute("viewBox", `0 0 900 ${bottom + 80}`);
+    svg.setAttribute("viewBox", `0 0 820 ${bottom + 80}`);
 
     const defs = add("defs", {});
     for (const [id, step, className] of [["projection-minor-grid", 200, "projection-grid minor"], ["projection-major-grid", 1000, "projection-grid major"]]) {
       const height = plotHeight * step / (max - min);
-      const pattern = add("pattern", { id, x: 0, y: y(0), width: 900, height, patternUnits: "userSpaceOnUse" }, undefined, defs);
-      add("line", { x1: 85, x2: 795, y1: 0, y2: 0, class: className }, undefined, pattern);
-      add("rect", { x: 85, y: 30, width: 710, height: plotHeight, fill: `url(#${id})` });
+      const pattern = add("pattern", { id, x: 0, y: y(0), width: 820, height, patternUnits: "userSpaceOnUse" }, undefined, defs);
+      add("line", { x1: 50, x2: 795, y1: 0, y2: 0, class: className }, undefined, pattern);
+      add("rect", { x: 50, y: 30, width: 745, height: plotHeight, fill: `url(#${id})` });
     }
     const labelStep = Math.ceil(28 / (plotHeight * 1000 / (max - min))) * 1000;
     for (let value = Math.ceil(min / labelStep) * labelStep; value <= max; value += labelStep) {
-      if (value !== 0) add("text", { x: 78, y: y(value) + 4, "text-anchor": "end", class: "projection-axis" }, this.formatCurrency(value));
+      if (value !== 0) add("text", { x: 43, y: y(value) + 4, "text-anchor": "end", class: "projection-axis" }, `${value / 1000}k`);
     }
-    add("line", { x1: 85, x2: 795, y1: y(0), y2: y(0), class: "projection-zero" });
-    add("text", { x: 78, y: y(0) + 4, "text-anchor": "end", class: "projection-axis" }, this.formatCurrency(0));
+    add("line", { x1: 50, x2: 795, y1: y(0), y2: y(0), class: "projection-zero" });
+    add("text", { x: 43, y: y(0) + 4, "text-anchor": "end", class: "projection-axis" }, "0");
     for (const tick of [...new Set([1, 5, 10, 15, 20, 25, days].filter(value => value <= days))]) {
       add("text", { x: x(tick), y: bottom + 25, "text-anchor": "middle", class: "projection-axis" }, String(tick));
     }
-    add("text", { x: 440, y: bottom + 55, "text-anchor": "middle", class: "projection-axis" }, "Jours du mois");
+    add("text", { x: 422, y: bottom + 55, "text-anchor": "middle", class: "projection-axis" }, "Jours du mois");
     const points = projection.history.map(point => `${x(Number(point.date.slice(-2)))},${y(point.balance)}`).join(" ");
     add("polyline", { points, class: "projection-history" });
     for (const point of projection.history) {
@@ -1051,39 +1050,25 @@ class KontaApp extends HTMLElement {
     const current = add("circle", { cx: x(day), cy: y(projection.currentBalance), r: 5, class: "projection-current", tabindex: "0", "aria-label": currentLabel });
     add("title", {}, currentLabel, current);
     add("text", { x: 790, y: y(projection.projectedBalance) - 8, "text-anchor": "end", class: "projection-end" }, this.formatCurrency(projection.projectedBalance));
-    const body = this.shadowRoot.querySelector("#projection-breakdown-body");
-    const foot = this.shadowRoot.querySelector("#projection-breakdown-foot");
-    body.replaceChildren();
-    foot.replaceChildren();
-    const balanceRow = document.createElement("tr");
-    const balanceLabel = this.budgetCell("Solde actuel", "th");
-    balanceLabel.scope = "row";
-    balanceLabel.colSpan = 2;
-    balanceRow.append(balanceLabel, this.budgetCell(this.formatCurrency(projection.currentBalance), "td"));
-    body.append(balanceRow);
+    const expected = this.shadowRoot.querySelector("#projection-expected-list");
+    expected.replaceChildren();
+    this.shadowRoot.querySelector("#projection-expected-empty").hidden = projection.bands.length > 0;
     for (const band of projection.bands) {
-      const row = document.createElement("tr");
-      const name = this.budgetCell(band.name, "th");
-      name.scope = "row";
       const type = band.type === "Income" ? "Revenu" : band.type === "Savings" ? "Épargne" : "Dépense";
-      const amount = this.budgetCell(`${band.type === "Income" ? "+" : "−"} ${this.formatCurrency(band.amount)}`, "td");
-      amount.className = band.type === "Income" ? "income" : "expense";
-      row.append(name, this.budgetCell(type, "td"), amount);
-      body.append(row);
+      const amountText = `${band.type === "Income" ? "+" : "−"} ${this.formatCurrency(band.amount)}`;
+      const colorClass = band.type === "Income" ? "income" : band.type === "Savings" ? "savings" : "expense";
+      const item = document.createElement("li");
+      item.className = colorClass;
+      const itemName = document.createElement("span");
+      itemName.textContent = band.name;
+      const itemAmount = document.createElement("strong");
+      itemAmount.textContent = amountText;
+      const itemType = document.createElement("span");
+      itemType.className = "projection-visually-hidden";
+      itemType.textContent = ` (${type})`;
+      item.append(itemName, itemType, itemAmount);
+      expected.append(item);
     }
-    if (!projection.bands.length) {
-      const row = document.createElement("tr");
-      const cell = this.budgetCell("Aucun montant restant calculé.", "td");
-      cell.colSpan = 3;
-      row.append(cell);
-      body.append(row);
-    }
-    const projectedRow = document.createElement("tr");
-    const projectedLabel = this.budgetCell("Solde prévisionnel de fin de mois", "th");
-    projectedLabel.scope = "row";
-    projectedLabel.colSpan = 2;
-    projectedRow.append(projectedLabel, this.budgetCell(this.formatCurrency(projection.projectedBalance), "td"));
-    foot.append(projectedRow);
   }
 
   async loadAnnualBudgetMonth() {
