@@ -84,6 +84,298 @@ class KontaApp extends HTMLElement {
   }
 
   connectedCallback() {
+    this.initializeSession();
+  }
+
+  async initializeSession() {
+    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="/styles.css"><main class="session-page"><p role="status">Chargement…</p></main>`;
+    try {
+      const configuration = await fetch("/api/session/configuration", { cache: "no-store" });
+      if (!configuration.ok) throw new Error("Impossible de vérifier la configuration de connexion.");
+      this.authenticationRequired = (await configuration.json()).authenticationRequired;
+      if (this.authenticationRequired) {
+        const response = await fetch("/api/session", { cache: "no-store" });
+        if (response.status === 401) {
+          this.renderLogin();
+          return;
+        }
+        if (!response.ok) throw new Error("Impossible de vérifier la session.");
+        this.sessionUser = await response.json();
+        await this.refreshCsrf();
+      }
+      this.startApplication();
+    } catch (error) {
+      const status = this.shadowRoot.querySelector("[role=status]");
+      status.textContent = error.message || "Impossible de démarrer Konta.";
+      status.classList.add("error");
+    }
+  }
+
+  async refreshCsrf() {
+    const response = await fetch("/api/session/csrf", { cache: "no-store" });
+    if (!response.ok) throw new Error("Impossible d'obtenir le jeton de sécurité.");
+    this.csrfToken = (await response.json()).token;
+  }
+
+  renderLogin() {
+    this.shadowRoot.innerHTML = `
+      <link rel="stylesheet" href="/styles.css">
+      <main class="session-page">
+        <section class="panel session-panel" aria-labelledby="login-title">
+          <div class="brand"><span class="brand-mark">K</span>Konta</div>
+          <h1 id="login-title">Connexion</h1>
+          <form id="login-form" class="session-form">
+            <label>Identifiant<input name="userName" autocomplete="username" maxlength="256" required></label>
+            <label>Mot de passe<input name="password" type="password" autocomplete="current-password" maxlength="1024" required></label>
+            <p class="feedback error" id="login-feedback" role="status" aria-live="polite" hidden></p>
+            <button type="submit">Se connecter</button>
+          </form>
+        </section>
+      </main>`;
+    this.shadowRoot.querySelector("#login-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const button = form.querySelector("button");
+      const feedback = this.shadowRoot.querySelector("#login-feedback");
+      button.disabled = true;
+      feedback.hidden = true;
+      try {
+        await this.refreshCsrf();
+        const response = await fetch("/api/session/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Konta-CSRF": this.csrfToken },
+          body: JSON.stringify({ userName: form.elements.userName.value, password: form.elements.password.value })
+        });
+        if (!response.ok) throw new Error(await this.responseError(response, "Connexion impossible."));
+        window.location.reload();
+      } catch (error) {
+        feedback.textContent = error.message;
+        feedback.hidden = false;
+        button.disabled = false;
+      } finally {
+        form.elements.password.value = "";
+      }
+    });
+  }
+
+  async responseError(response, fallback) {
+    if (response.status === 429) return "Trop de tentatives. Réessayez plus tard.";
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("json")) {
+      const problem = await response.json();
+      return problem.detail || problem.title || fallback;
+    }
+    return fallback;
+  }
+
+  async apiFetch(url, options = {}) {
+    const headers = new Headers(options.headers);
+    const method = (options.method || "GET").toUpperCase();
+    if (this.authenticationRequired && !["GET", "HEAD", "OPTIONS"].includes(method)) {
+      headers.set("X-Konta-CSRF", this.csrfToken);
+    }
+    const response = await fetch(url, { ...options, headers });
+    if (this.authenticationRequired && response.status === 401) {
+      window.location.reload();
+      throw new Error("La session a expiré. Reconnectez-vous.");
+    }
+    return response;
+  }
+
+  setupSessionControls() {
+    const dialog = this.shadowRoot.querySelector("#session-dialog");
+    const feedback = this.shadowRoot.querySelector("#session-feedback");
+    const form = this.shadowRoot.querySelector("#password-form");
+    const open = this.shadowRoot.querySelector("#open-session");
+    open.hidden = false;
+    this.shadowRoot.querySelector("#session-name").textContent = this.sessionUser.userName;
+    open.addEventListener("click", () => {
+      feedback.hidden = true;
+      dialog.showModal();
+    });
+    this.shadowRoot.querySelector("#close-session").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => form.reset());
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const button = form.querySelector("button");
+      button.disabled = true;
+      feedback.hidden = true;
+      try {
+        if (form.elements.newPassword.value !== form.elements.confirmation.value) {
+          throw new Error("Les nouveaux mots de passe ne correspondent pas.");
+        }
+        const response = await this.apiFetch("/api/session/password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            currentPassword: form.elements.currentPassword.value,
+            newPassword: form.elements.newPassword.value
+          })
+        });
+        if (!response.ok) throw new Error(await this.responseError(response, "Modification impossible."));
+        form.reset();
+        await this.refreshCsrf();
+        feedback.textContent = "Mot de passe modifié.";
+        feedback.classList.remove("error");
+      } catch (error) {
+        feedback.textContent = error.message;
+        feedback.classList.add("error");
+      } finally {
+        feedback.hidden = false;
+        button.disabled = false;
+      }
+    });
+    this.shadowRoot.querySelector("#logout").addEventListener("click", async event => {
+      event.currentTarget.disabled = true;
+      try {
+        const response = await this.apiFetch("/api/session/logout", { method: "POST" });
+        if (!response.ok) throw new Error(await this.responseError(response, "Déconnexion impossible."));
+        window.location.reload();
+      } catch (error) {
+        feedback.textContent = error.message;
+        feedback.classList.add("error");
+        feedback.hidden = false;
+        event.currentTarget.disabled = false;
+      }
+    });
+    if (this.sessionUser.isAdministrator) this.setupAdministration();
+  }
+
+  setupAdministration() {
+    const dialog = this.shadowRoot.querySelector("#admin-dialog");
+    const open = this.shadowRoot.querySelector("#open-admin");
+    const feedback = this.shadowRoot.querySelector("#admin-feedback");
+    const form = this.shadowRoot.querySelector("#admin-user-form");
+    const commonForm = this.shadowRoot.querySelector("#admin-common-form");
+    const status = (message, error = false) => {
+      feedback.textContent = message;
+      feedback.className = error ? "feedback error" : "feedback";
+      feedback.hidden = !message;
+    };
+    const load = async () => {
+      const usersResponse = await this.apiFetch("/api/users");
+      if (!usersResponse.ok) throw new Error("Impossible de charger l'administration.");
+      const users = await usersResponse.json();
+      const administrator = users.find(user => user.id === this.sessionUser.id);
+      if (!administrator) throw new Error("Impossible de trouver le compte administrateur.");
+      const accounts = administrator.accountPermissions;
+      const common = accounts.find(account => account.isCommon);
+      this.shadowRoot.querySelector("#admin-common-status").textContent = common
+        ? `Compte par défaut actuel : ${common.accountName}.`
+        : "Aucun compte par défaut défini.";
+      const accountSelect = commonForm.elements.accountId;
+      accountSelect.replaceChildren(this.option("", "Choisir un compte"));
+      for (const account of accounts.filter(item => !item.isCommon)) {
+        accountSelect.append(this.option(account.accountId, account.accountName));
+      }
+      const list = this.shadowRoot.querySelector("#admin-users");
+      list.replaceChildren();
+      for (const user of users) {
+        const group = document.createElement("section");
+        group.className = "admin-user";
+        const name = document.createElement("strong");
+        name.textContent = user.userName;
+        group.append(name);
+        if (user.isAdministrator) {
+          const role = document.createElement("span");
+          role.textContent = " — Administrateur";
+          group.append(role);
+        } else {
+          for (const account of user.accountPermissions) {
+            const row = document.createElement("form");
+            row.className = "admin-user-row";
+            const accountName = document.createElement("strong");
+            accountName.textContent = account.accountName;
+            const label = document.createElement("label");
+            label.textContent = "Permission";
+            const select = document.createElement("select");
+            select.setAttribute("aria-label", `Accès de ${user.userName} au compte ${account.accountName}`);
+            select.append(this.option("None", "Aucun"), this.option("Read", "Lecture seule"),
+              this.option("Write", "Lecture et écriture"));
+            select.value = account.access;
+            label.append(select);
+            const save = document.createElement("button");
+            save.type = "submit";
+            save.textContent = "Enregistrer";
+            row.append(accountName, label, save);
+            row.addEventListener("submit", async event => {
+              event.preventDefault();
+              save.disabled = true;
+              select.disabled = true;
+              status("");
+              try {
+                const response = await this.apiFetch(`/api/users/${user.id}/accounts/${account.accountId}/access`, {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ access: select.value })
+                });
+                if (!response.ok) throw new Error(await this.responseError(response, "Impossible de modifier l'accès."));
+                status("Permission enregistrée.");
+              } catch (error) {
+                status(error.message, true);
+              } finally {
+                save.disabled = false;
+                select.disabled = false;
+              }
+            });
+            group.append(row);
+          }
+        }
+        list.append(group);
+      }
+    };
+    open.hidden = false;
+    open.addEventListener("click", async () => {
+      status("");
+      dialog.showModal();
+      try {
+        await load();
+      } catch (error) {
+        status(error.message, true);
+      }
+    });
+    this.shadowRoot.querySelector("#close-admin").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => form.reset());
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const button = form.querySelector("button");
+      button.disabled = true;
+      status("");
+      try {
+        const response = await this.apiFetch("/api/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userName: form.elements.userName.value, password: form.elements.password.value })
+        });
+        if (!response.ok) throw new Error(await this.responseError(response, "Impossible de créer l'utilisateur."));
+        form.reset();
+        await load();
+        status("Utilisateur créé sans accès à vos comptes.");
+      } catch (error) {
+        status(error.message, true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    commonForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const accountId = commonForm.elements.accountId.value;
+      if (!accountId || !window.confirm("Changer le compte par défaut ? Les permissions de chaque compte seront conservées.")) return;
+      const button = commonForm.querySelector("button");
+      button.disabled = true;
+      status("");
+      try {
+        const response = await this.apiFetch(`/api/accounts/${accountId}/common`, { method: "PUT" });
+        if (!response.ok) throw new Error(await this.responseError(response, "Impossible de changer le compte par défaut."));
+        window.location.reload();
+      } catch (error) {
+        status(error.message, true);
+        button.disabled = false;
+      }
+    });
+  }
+
+  startApplication() {
     this.renderShell();
     this.setTheme(localStorage.getItem("konta-theme") === "dark" ? "dark" : "light");
     this.setAmbiance(localStorage.getItem("konta-ambiance") || "plain");
@@ -123,14 +415,51 @@ class KontaApp extends HTMLElement {
             <a href="#import">Import CSV</a>
           </nav>
           <div class="appearance-controls" aria-label="Apparence">
+            <button class="secondary-button session-menu-button" type="button" id="open-admin" hidden>Administration</button>
+            <button class="secondary-button session-menu-button" type="button" id="open-session" hidden>Mon compte</button>
             <button class="theme-toggle" type="button" aria-label="Activer le mode sombre" aria-pressed="false">
               <span class="theme-toggle-icon" aria-hidden="true">☾</span><span class="theme-toggle-label">Sombre</span>
             </button>
           </div>
         </header>
+        <dialog class="budget-dialog" id="session-dialog" aria-labelledby="session-title">
+          <div class="budget-dialog-heading"><h2 id="session-title">Mon compte</h2><button type="button" class="secondary-button budget-dialog-close" id="close-session" aria-label="Fermer">×</button></div>
+          <p>Connecté : <strong id="session-name"></strong></p>
+          <form id="password-form" class="session-form">
+            <label>Mot de passe actuel<input name="currentPassword" type="password" autocomplete="current-password" maxlength="1024" required></label>
+            <label>Nouveau mot de passe<input name="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+            <label>Confirmer le nouveau mot de passe<input name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+            <button type="submit">Changer le mot de passe</button>
+          </form>
+          <p class="feedback" id="session-feedback" role="status" aria-live="polite" hidden></p>
+          <button type="button" class="secondary-button" id="logout">Se déconnecter</button>
+        </dialog>
+        <dialog class="budget-dialog admin-dialog" id="admin-dialog" aria-labelledby="admin-title">
+          <div class="budget-dialog-heading"><h2 id="admin-title">Administration</h2><button type="button" class="secondary-button budget-dialog-close" id="close-admin" aria-label="Fermer">×</button></div>
+          <div class="admin-content">
+            <h3>Compte par défaut</h3>
+            <p>Ce compte est utilisé par défaut pour les budgets. Sa désignation ne donne aucun droit d'accès.</p>
+            <p id="admin-common-status" role="status"></p>
+            <form id="admin-common-form" class="session-form">
+              <label>Désigner un compte par défaut<select name="accountId" required></select></label>
+              <button type="submit" class="secondary-button">Définir par défaut</button>
+            </form>
+            <h3>Utilisateurs</h3>
+            <div id="admin-users"></div>
+            <h3>Créer un utilisateur</h3>
+            <p>Le nouvel utilisateur n'a aucun accès à vos comptes tant qu'une permission ne lui est pas accordée.</p>
+            <form id="admin-user-form" class="session-form">
+              <label>Identifiant<input name="userName" autocomplete="off" maxlength="256" required></label>
+              <label>Mot de passe initial<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></label>
+              <button type="submit">Créer l'utilisateur</button>
+            </form>
+            <p class="feedback" id="admin-feedback" role="status" aria-live="polite" hidden></p>
+          </div>
+        </dialog>
         <div class="account-switcher" role="group" aria-label="Compte bancaire actif">
           <div id="account-buttons"></div>
           <span id="account-switcher-status" role="status"></span>
+          <span id="account-access-note" role="status"></span>
         </div>
         <div class="ambiance-control">
           <select class="ambiance-select" aria-label="Ambiance">
@@ -421,6 +750,7 @@ class KontaApp extends HTMLElement {
         </main>
       </div>`;
 
+    if (this.authenticationRequired) this.setupSessionControls();
     this.shadowRoot.querySelector("#csv-file").addEventListener("change", event => {
       this.selectedFile = event.target.files[0] ?? null;
       this.shadowRoot.querySelector("#file-name").textContent = event.target.files[0]?.name ?? "Aucun fichier choisi";
@@ -793,22 +1123,23 @@ class KontaApp extends HTMLElement {
     if (!this.selectedAccountId) throw new Error("Sélectionnez d'abord un compte bancaire.");
     const headers = new Headers(options.headers);
     headers.set("X-Konta-Account", this.selectedAccountId);
-    return fetch(url, { ...options, headers });
+    return this.apiFetch(url, { ...options, headers });
   }
 
   fetchCategories() {
-    return this.selectedAccountId ? this.fetchForAccount("/api/categories") : fetch("/api/categories");
+    return this.selectedAccountId ? this.fetchForAccount("/api/categories") : this.apiFetch("/api/categories");
   }
 
   async initializeAccounts() {
     const status = this.shadowRoot.querySelector("#account-switcher-status");
     try {
       const [accountsResponse, pendingResponse] = await Promise.all([
-        fetch("/api/accounts"), fetch("/api/accounts/legacy-budget")
+        this.apiFetch("/api/accounts"),
+        this.authenticationRequired ? Promise.resolve(null) : this.apiFetch("/api/accounts/legacy-budget")
       ]);
-      if (!accountsResponse.ok || !pendingResponse.ok) throw new Error("Impossible de charger les comptes.");
+      if (!accountsResponse.ok || (pendingResponse && !pendingResponse.ok)) throw new Error("Impossible de charger les comptes.");
       this.accounts = await accountsResponse.json();
-      this.legacyBudgetPending = await pendingResponse.json();
+      this.legacyBudgetPending = pendingResponse ? await pendingResponse.json() : false;
       this.renderAccountButtons();
       if (this.legacyBudgetPending) {
         status.textContent = "Sélectionnez le compte auquel rattacher le budget existant.";
@@ -844,6 +1175,25 @@ class KontaApp extends HTMLElement {
       button.setAttribute("aria-pressed", String(account.id === this.selectedAccountId));
       container.append(button);
     }
+    this.updatePermissionControls();
+  }
+
+  canWriteAccount(id) {
+    return !this.authenticationRequired || this.accounts.some(account => account.id === id && account.canWrite);
+  }
+
+  updatePermissionControls() {
+    const canWrite = this.canWriteAccount(this.selectedAccountId);
+    const canEditShared = !this.authenticationRequired || this.accounts.some(account => account.canWrite);
+    for (const selector of ["#open-annual-budget-post", "#open-budget-section"]) {
+      this.shadowRoot.querySelector(selector).disabled = !canWrite;
+    }
+    for (const selector of ["#category-rule-form", "#category-form"]) {
+      this.shadowRoot.querySelector(selector).querySelectorAll("input, select, button")
+        .forEach(control => { control.disabled = !canEditShared; });
+    }
+    const note = this.shadowRoot.querySelector("#account-access-note");
+    note.textContent = this.selectedAccountId && !canWrite ? "Compte en lecture seule." : "";
   }
 
   async selectAccount(id) {
@@ -855,7 +1205,7 @@ class KontaApp extends HTMLElement {
       this.accountSwitching = true;
       this.renderAccountButtons();
       try {
-        const response = await fetch(`/api/accounts/${id}/legacy-budget`, { method: "POST" });
+        const response = await this.apiFetch(`/api/accounts/${id}/legacy-budget`, { method: "POST" });
         if (!response.ok) {
           const error = await response.json();
           throw new Error(error.detail ?? "Impossible de rattacher le budget.");
@@ -951,7 +1301,7 @@ class KontaApp extends HTMLElement {
     status.classList.remove("error");
     result.hidden = true;
     try {
-      const accountsResponse = await fetch("/api/accounts");
+      const accountsResponse = await this.apiFetch("/api/accounts");
       if (!accountsResponse.ok) throw new Error("Impossible de charger les comptes.");
       const accounts = await accountsResponse.json();
       if (requestId !== this.projectionRequestId) return;
@@ -1454,7 +1804,7 @@ class KontaApp extends HTMLElement {
       dataAttribute: "deleteBudgetSection", paths: ["M4 7h16", "M10 11v6", "M14 11v6", "M6 7l1 13h10l1-13", "M9 7V4h6v3"]
     });
     remove.dataset.deleteBudgetSection = section.id;
-    actions.append(edit, remove);
+    if (this.canWriteAccount(this.selectedAccountId)) actions.append(edit, remove);
     actionCell.append(actions);
     row.append(actionCell);
     return row;
@@ -1490,6 +1840,7 @@ class KontaApp extends HTMLElement {
 
   annualBudgetPostRow(post, months) {
     const inlineCopy = months.length > 1;
+    const canWrite = this.canWriteAccount(this.selectedAccountId);
     const row = document.createElement("tr");
     row.dataset.postId = post.id;
     if (!post.isActive) row.className = "budget-archived-row";
@@ -1497,7 +1848,7 @@ class KontaApp extends HTMLElement {
     const nameCell = document.createElement("td");
     const nameControls = document.createElement("div");
     nameControls.className = "budget-post-name-controls";
-    if (post.isActive) {
+    if (post.isActive && canWrite) {
       const handle = document.createElement("button");
       handle.type = "button";
       handle.className = "secondary-button icon-button";
@@ -1519,6 +1870,7 @@ class KontaApp extends HTMLElement {
     nameInput.maxLength = 100;
     nameInput.value = post.name;
     nameInput.disabled = !post.isActive;
+    nameInput.readOnly = !canWrite;
     nameInput.dataset.postName = "";
     nameInput.setAttribute("aria-label", `Nom du poste, ${post.name}`);
     nameControls.append(nameInput);
@@ -1535,12 +1887,13 @@ class KontaApp extends HTMLElement {
       input.inputMode = "decimal";
       input.value = post.monthlyAmounts[month - 1] ?? "";
       input.disabled = !post.isActive;
+      input.readOnly = !canWrite;
       input.dataset.monthAmount = "";
       input.dataset.month = month;
       input.setAttribute("aria-label", `${post.name}, ${new Intl.DateTimeFormat("fr-FR", { month: "long" })
         .format(new Date(this.annualBudget.year, month - 1, 1))}`);
       cell.append(input);
-      if (inlineCopy && post.isActive && month < 12) {
+      if (canWrite && inlineCopy && post.isActive && month < 12) {
         cell.classList.add("budget-month-editable");
         const copy = this.budgetIconButton({
           label: `Recopier le montant de ${post.name} sur les mois suivants`,
@@ -1563,7 +1916,7 @@ class KontaApp extends HTMLElement {
 
     const actionCell = document.createElement("td");
     actionCell.className = "budget-actions-cell";
-    if (post.isActive && !inlineCopy) {
+    if (canWrite && post.isActive && !inlineCopy) {
       actionCell.append(this.budgetIconButton({
         label: `Recopier le montant de ${post.name} sur les mois suivants`,
         title: "Recopier le montant du dernier mois modifié sur les mois suivants",
@@ -1578,7 +1931,7 @@ class KontaApp extends HTMLElement {
       paths: ["M4 7h16", "M10 11v6", "M14 11v6", "M6 7l1 13h10l1-13", "M9 7V4h6v3"]
     });
     deleteButton.classList.add("budget-post-delete");
-    actionCell.append(deleteButton);
+    if (canWrite) actionCell.append(deleteButton);
     row.append(actionCell);
 
     return row;
@@ -2024,7 +2377,7 @@ class KontaApp extends HTMLElement {
         this.fetchForAccount(`/api/annual-budgets/${year}`),
         this.fetchForAccount("/api/categories/orphans"),
         this.fetchCategories(),
-        fetch("/api/transactions")
+        this.apiFetch("/api/transactions")
       ]);
       if (!budgetResponse.ok || !orphansResponse.ok || !categoriesResponse.ok || !transactionsResponse.ok) throw new Error("Impossible de charger le rapprochement.");
       const [budget, orphans, categories, transactions] = await Promise.all([
@@ -2052,6 +2405,7 @@ class KontaApp extends HTMLElement {
   }
 
   renderMapping() {
+    const canWrite = this.canWriteAccount(this.selectedAccountId);
     for (const badge of this.shadowRoot.querySelectorAll(".mapping-badge")) {
       const count = this.mappingOrphans.length;
       badge.textContent = String(count);
@@ -2111,11 +2465,13 @@ class KontaApp extends HTMLElement {
       button.append(this.mappingLinkIcon());
       const heading = document.createElement("div");
       heading.className = "mapping-orphan-heading";
-      heading.append(name, detail, this.multiPostButton(orphan));
+      heading.append(name, detail);
+      if (canWrite) heading.append(this.multiPostButton(orphan));
       const controls = document.createElement("div");
       controls.className = "mapping-orphan-controls";
       controls.append(postPicker, button);
-      row.append(heading, controls);
+      row.append(heading);
+      if (canWrite) row.append(controls);
       orphans.append(row);
     }
 
@@ -2155,7 +2511,7 @@ class KontaApp extends HTMLElement {
           remove.dataset.postId = post.id;
           remove.textContent = "×";
           remove.setAttribute("aria-label", `Détacher ${category.name} du poste ${post.name}`);
-          pill.append(remove);
+          if (canWrite) pill.append(remove);
           pills.append(pill);
         }
         row.append(name, pills);
@@ -2177,6 +2533,7 @@ class KontaApp extends HTMLElement {
   }
 
   renderMultiPostCategories() {
+    const canWrite = this.canWriteAccount(this.selectedAccountId);
     const container = this.shadowRoot.querySelector("#mapping-multi");
     container.replaceChildren();
     for (const category of this.mappingMultiCategories) {
@@ -2196,7 +2553,8 @@ class KontaApp extends HTMLElement {
       disable.dataset.categoryName = category.name;
       disable.textContent = "Quitter le mode multi-postes";
       disable.setAttribute("aria-label", `Quitter le mode multi-postes pour ${category.name}`);
-      heading.append(title, disable);
+      heading.append(title);
+      if (canWrite) heading.append(disable);
       const body = document.createElement("div");
       body.className = "mapping-multi-body";
       section.append(heading, body);
@@ -2219,7 +2577,7 @@ class KontaApp extends HTMLElement {
         info.textContent = `${this.formatDate(transaction.date)} · ${this.formatAmount(transaction.amount, transaction.type)} · ${transaction.accountName ?? transaction.accountLabel ?? "Compte inconnu"}`;
         const open = this.transactionOpenButton(transaction);
         open.addEventListener("click", async () => {
-          if (await this.saveMultiPostTransaction({ target: open, type: "open" })) this.openTransaction(transaction.id);
+          if (!canWrite || await this.saveMultiPostTransaction({ target: open, type: "open" })) this.openTransaction(transaction.id);
         });
         details.append(operation, info);
         const descriptionLabel = document.createElement("label");
@@ -2229,7 +2587,8 @@ class KontaApp extends HTMLElement {
         description.maxLength = 200;
         description.placeholder = "Ex. charnière de meuble";
         description.value = transaction.budgetDescription ?? "";
-        description.addEventListener("blur", event => this.saveMultiPostTransaction(event));
+        description.readOnly = !canWrite;
+        if (canWrite) description.addEventListener("blur", event => this.saveMultiPostTransaction(event));
         descriptionLabel.append(description);
         const postField = document.createElement("div");
         postField.className = "mapping-multi-post-field";
@@ -2253,10 +2612,16 @@ class KontaApp extends HTMLElement {
           select.append(group);
         }
         select.value = transaction.budgetPostId ?? "";
-        postField.append(postFieldLabel, this.createMappingPostPicker(
-          select,
-          `Rechercher un poste pour l’opération ${transaction.details || transaction.label}`
-        ));
+        if (canWrite) {
+          postField.append(postFieldLabel, this.createMappingPostPicker(
+            select,
+            `Rechercher un poste pour l’opération ${transaction.details || transaction.label}`
+          ));
+        } else {
+          const value = document.createElement("span");
+          value.textContent = select.selectedOptions[0]?.textContent ?? "À rapprocher";
+          postField.append(postFieldLabel, value);
+        }
         form.append(details, descriptionLabel, postField, open);
         body.append(form);
       }
@@ -2612,7 +2977,7 @@ class KontaApp extends HTMLElement {
     this.transactionLoadError = "";
     if (this.transactionDetailId) this.renderTransactionDetail();
     try {
-      const response = await fetch("/api/transactions");
+      const response = await this.apiFetch("/api/transactions");
       if (!response.ok) throw new Error("Impossible de charger les opérations.");
       const transactions = await response.json();
       if (requestId !== this.transactionsRequestId) return false;
@@ -2742,6 +3107,8 @@ class KontaApp extends HTMLElement {
     this.updateTransactionDetailPost();
     values.append(this.transactionTechnicalDetails(transaction));
     form.hidden = false;
+    const canWrite = this.canWriteAccount(transaction.accountId);
+    for (const control of form.querySelectorAll("input, select, button")) control.disabled = !canWrite;
     feedback.hidden = true;
   }
 
@@ -2827,7 +3194,7 @@ class KontaApp extends HTMLElement {
     year.disabled = true;
     feedback.hidden = true;
     try {
-      const response = await fetch(`/api/transactions/${id}/details`, {
+      const response = await this.apiFetch(`/api/transactions/${id}/details`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -2904,15 +3271,24 @@ class KontaApp extends HTMLElement {
     try {
       const [categoriesResponse, accountsResponse, rulesResponse] = await Promise.all([
         this.fetchCategories(),
-        fetch("/api/accounts"),
-        fetch("/api/category-rules")
+        this.apiFetch("/api/accounts"),
+        this.apiFetch("/api/category-rules")
       ]);
-      if (!categoriesResponse.ok || !accountsResponse.ok || !rulesResponse.ok) {
+      if (!accountsResponse.ok) {
         throw new Error("Impossible de charger les catégories, comptes ou associations.");
       }
-      const [categories, accounts, rules] = await Promise.all([
+      const accounts = await accountsResponse.json();
+      if (requestId !== this.phase2RequestId) return;
+      if (this.authenticationRequired && this.selectedAccountId
+        && !accounts.some(account => account.id === this.selectedAccountId)) {
+        window.location.reload();
+        return;
+      }
+      if (!categoriesResponse.ok || !rulesResponse.ok) {
+        throw new Error("Impossible de charger les catégories, comptes ou associations.");
+      }
+      const [categories, rules] = await Promise.all([
         categoriesResponse.json(),
-        accountsResponse.json(),
         rulesResponse.json()
       ]);
       if (requestId !== this.phase2RequestId) return;
@@ -2981,6 +3357,7 @@ class KontaApp extends HTMLElement {
       transactionSelect.value = latest.id;
     }
     this.shadowRoot.querySelector("#balance-open-transaction").disabled = !transactionSelect.value;
+    this.shadowRoot.querySelector('#balance-form button[type="submit"]').disabled = !this.canWriteAccount(accountId);
   }
 
   showBalanceFeedback(message, isError) {
@@ -2994,7 +3371,7 @@ class KontaApp extends HTMLElement {
     event.preventDefault();
     const accountId = this.shadowRoot.querySelector("#balance-account").value;
     try {
-      const response = await fetch(`/api/accounts/${accountId}/balances/reference`, {
+      const response = await this.apiFetch(`/api/accounts/${accountId}/balances/reference`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -3018,7 +3395,7 @@ class KontaApp extends HTMLElement {
       return;
     }
     try {
-      const response = await fetch(`/api/accounts/${accountId}/balances`);
+      const response = await this.apiFetch(`/api/accounts/${accountId}/balances`);
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail ?? result.title ?? "Impossible de charger le solde.");
       this.renderBalanceResult(result);
@@ -3107,7 +3484,7 @@ class KontaApp extends HTMLElement {
         paths: ["M12 5v14", "M5 12h14"]
       });
       add.dataset.addRuleToCategory = category.id;
-      actions.append(edit, remove, add);
+      if (!this.authenticationRequired || this.accounts.some(account => account.canWrite)) actions.append(edit, remove, add);
       row.append(name, actions);
       group.append(row);
       const rules = this.categoryRules.filter(rule => rule.categoryId === category.id);
@@ -3158,7 +3535,7 @@ class KontaApp extends HTMLElement {
     });
     remove.dataset.deleteRule = rule.id;
     remove.classList.add("danger-button");
-    actions.append(edit, remove);
+    if (!this.authenticationRequired || this.accounts.some(account => account.canWrite)) actions.append(edit, remove);
     item.append(text, actions);
     return item;
   }
@@ -3186,7 +3563,7 @@ class KontaApp extends HTMLElement {
         categoryId
       };
       const isEditing = Boolean(this.editingRuleId);
-      const response = await fetch(
+      const response = await this.apiFetch(
         isEditing ? `/api/category-rules/${this.editingRuleId}` : "/api/category-rules",
         {
           method: isEditing ? "PUT" : "POST",
@@ -3248,7 +3625,7 @@ class KontaApp extends HTMLElement {
     const feedback = this.shadowRoot.querySelector("#rules-feedback");
     deleteButton.disabled = true;
     try {
-      const response = await fetch(`/api/category-rules/${deleteButton.dataset.deleteRule}`, { method: "DELETE" });
+      const response = await this.apiFetch(`/api/category-rules/${deleteButton.dataset.deleteRule}`, { method: "DELETE" });
       if (!response.ok) {
         const problem = await response.json();
         throw new Error(problem.detail ?? problem.title ?? "Impossible de supprimer l’association.");
@@ -3270,7 +3647,7 @@ class KontaApp extends HTMLElement {
     const feedback = this.shadowRoot.querySelector("#rules-feedback");
     try {
       const isEditing = Boolean(this.editingCategoryId);
-      const response = await fetch(
+      const response = await this.apiFetch(
         isEditing ? `/api/categories/${this.editingCategoryId}` : "/api/categories",
         {
         method: isEditing ? "PUT" : "POST",
@@ -3319,7 +3696,7 @@ class KontaApp extends HTMLElement {
     const feedback = this.shadowRoot.querySelector("#rules-feedback");
     deleteButton.disabled = true;
     try {
-      const response = await fetch(`/api/categories/${deleteButton.dataset.deleteCategory}`, { method: "DELETE" });
+      const response = await this.apiFetch(`/api/categories/${deleteButton.dataset.deleteCategory}`, { method: "DELETE" });
       if (!response.ok) {
         const problem = await response.json();
         throw new Error(problem.detail ?? problem.title ?? "Impossible de supprimer la catégorie.");
@@ -3351,7 +3728,7 @@ class KontaApp extends HTMLElement {
     const requestId = ++this.summaryRequestId;
     try {
       if (!accountId) throw new Error("Sélectionnez un compte pour afficher la synthèse.");
-      const response = await fetch(`/api/transactions/summary?${query}`);
+      const response = await this.apiFetch(`/api/transactions/summary?${query}`);
       const summary = await response.json();
       if (!response.ok) throw new Error(summary.detail ?? summary.title ?? "Impossible de charger la synthèse.");
       if (requestId !== this.summaryRequestId) return;
@@ -3505,7 +3882,7 @@ class KontaApp extends HTMLElement {
   async loadImportSettings() {
     const feedback = this.shadowRoot.querySelector("#import-source-feedback");
     try {
-      const response = await fetch("/api/import-settings");
+      const response = await this.apiFetch("/api/import-settings");
       const settings = await response.json();
       if (!response.ok) throw new Error(settings.detail ?? settings.title ?? "Impossible de charger les paramètres d’import.");
       this.importSettings = settings;
@@ -3532,7 +3909,7 @@ class KontaApp extends HTMLElement {
     this.importSettingsSave = this.importSettingsSave.then(async () => {
       try {
         if (value !== this.importSettings[input.name]) {
-          const response = await fetch("/api/import-settings", {
+          const response = await this.apiFetch("/api/import-settings", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ ...this.importSettings, [input.name]: value })
@@ -3586,7 +3963,7 @@ class KontaApp extends HTMLElement {
       if (Object.keys(accountMappings).length > 0) {
         formData.append("accountMappings", JSON.stringify(accountMappings));
       }
-      const response = await fetch("/api/imports/preview", { method: "POST", body: formData });
+      const response = await this.apiFetch("/api/imports/preview", { method: "POST", body: formData });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "L'analyse du fichier a échoué.");
       this.renderPreview(result);
@@ -3725,7 +4102,7 @@ class KontaApp extends HTMLElement {
       if (!name) return;
       createButton.disabled = true;
       try {
-        const response = await fetch("/api/accounts", {
+        const response = await this.apiFetch("/api/accounts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -3774,7 +4151,7 @@ class KontaApp extends HTMLElement {
         formData.append("accountMappings", JSON.stringify(accountMappings));
       }
       formData.append("review", JSON.stringify(this.getImportReview()));
-      const response = await fetch("/api/imports/commit", { method: "POST", body: formData });
+      const response = await this.apiFetch("/api/imports/commit", { method: "POST", body: formData });
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail ?? result.title ?? "L'import a échoué.");
       const commitMessage = `${result.importedCount} opération${result.importedCount === 1 ? "" : "s"} ajoutée${result.importedCount === 1 ? "" : "s"}, ${result.excludedCount} exclue${result.excludedCount === 1 ? "" : "s"}, ${result.duplicateCount} doublon${result.duplicateCount === 1 ? "" : "s"} ignoré${result.duplicateCount === 1 ? "" : "s"}, ${result.errors.length} erreur${result.errors.length === 1 ? "" : "s"}.${result.balanceApplied ? " Solde du compte mis à jour d’après le relevé." : ""}`;
@@ -3852,7 +4229,7 @@ class KontaApp extends HTMLElement {
 
   transactionOpenCell(transaction, mappingFeedback = null) {
     const cell = document.createElement("td");
-    if (mappingFeedback) {
+    if (mappingFeedback && this.canWriteAccount(transaction.accountId)) {
       cell.className = "transaction-actions";
       const mapping = document.createElement("button");
       mapping.type = "button";

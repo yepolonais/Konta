@@ -9,4 +9,5 @@ public sealed record AccountListItem(
     string BankLabel,
     AccountKind Kind,
     bool IsActive,
-    bool IsCommon);
+    bool IsCommon,
+    bool CanWrite = true);

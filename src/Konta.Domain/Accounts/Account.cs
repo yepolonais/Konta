@@ -38,6 +38,17 @@ public sealed class Account
     public AccountKind Kind { get; private set; }
     public bool IsActive { get; private set; }
     public bool IsCommon { get; private set; }
+    public Guid? OwnerUserId { get; private set; }
 
     public void SetCommon(bool isCommon) => IsCommon = isCommon;
+
+    public void AssignOwner(Guid userId)
+    {
+        if (userId == Guid.Empty)
+        {
+            throw new ArgumentException("An account owner is required.", nameof(userId));
+        }
+
+        OwnerUserId = userId;
+    }
 }

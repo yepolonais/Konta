@@ -10,15 +10,21 @@ Application de suivi des finances du foyer. L'espace Budget permet de créer un 
 
 ```bash
 dotnet restore Konta.sln
+dotnet run --project src/Konta.Api -- --initialize-admin
 dotnet run --project src/Konta.Api
 ```
 
-Ouvrir l'URL locale affichée par ASP.NET Core dans le terminal. L'API et le frontend sont servis par le même processus.
+La commande d'initialisation est à exécuter une seule fois dans un terminal interactif. Elle demande l'identifiant et le mot de passe de l'administrateur, puis confirme l'attribution des comptes existants. N'envoyez pas le mot de passe dans une commande ou un fichier. Arrêtez toutes les instances de Konta utilisant cette base avant l'initialisation.
 
-La base est créée automatiquement par les migrations EF Core, par défaut dans le répertoire de données local de l'utilisateur (`~/.local/share/Konta/konta.db` sous Linux). Le chemin peut être changé avec `Konta__DatabasePath`. Ne pas exposer le serveur sur le réseau sans ajouter authentification et HTTPS.
+Ouvrir l'URL locale affichée par ASP.NET Core dans le terminal et se connecter avec le compte créé. L'API et le frontend sont servis par le même processus.
 
-Avant la première mise à jour vers les budgets par compte, arrêtez l'application et sauvegardez la base. Les migrations sont appliquées au démarrage.
-Si deux migrations intermédiaires de cette évolution ont déjà été appliquées, leur schéma est automatiquement mis à niveau au démarrage avant les migrations actuelles.
+La base est créée automatiquement par les migrations EF Core, par défaut dans le répertoire de données local de l'utilisateur (`~/.local/share/Konta/konta.db` sous Linux). Le chemin peut être changé avec `Konta__DatabasePath` ; utilisez le même chemin pour l'initialisation et le démarrage. Avant toute mise à jour, arrêtez Konta et sauvegardez la base : les migrations sont appliquées au démarrage et ne remplacent pas une sauvegarde.
+
+L'authentification est obligatoire pour les données. L'administrateur crée les autres utilisateurs et peut leur accorder, pour chacun des comptes qui lui appartiennent, un accès en lecture seule ou en lecture et écriture. Sans permission, le compte reste privé. Chaque utilisateur est propriétaire des comptes qu'il crée ou importe ; l'administrateur n'y a pas automatiquement accès. Les paramètres d'import existants sont copiés pour l'administrateur.
+
+L'initialisation propose de rattacher les opérations sans compte au compte commun actif, après confirmation explicite qu'elles lui appartiennent toutes. Si cette attribution n'est pas correcte, refusez-la : aucune opération ne sera modifiée. En l'absence de compte commun actif ou en cas de rapprochement ou de virement incompatible, ces opérations doivent être résolues avant l'initialisation. Si un budget attend son rattachement et qu'aucun compte commun n'existe, l'administrateur peut en désigner un après connexion.
+
+Pour une exposition réseau, configurez HTTPS, la persistance des clés de protection des cookies et la protection des fichiers de base de données et de sauvegarde. Ne considérez pas une connexion HTTP comme sécurisée sur un réseau.
 
 ## Vérifier
 
@@ -32,8 +38,9 @@ dotnet test Konta.sln
 - `GET /api/health` : état de l'API.
 - `PUT /api/accounts/{id}/balances/reference` et `GET /api/accounts/{id}/balances` : définir le solde constaté d'un compte juste après une opération (facultatif : l'import CSV le renseigne automatiquement depuis la ligne de résumé du relevé) et consulter le solde reconstitué.
 - Les boutons sous le logo sélectionnent le compte actif pour le budget, le suivi, la projection, les synthèses et les opérations. Les catégories et leurs règles sont partagées, mais chaque compte possède ses postes, groupes et correspondances catégorie–poste.
-- `PUT /api/accounts/{id}/common` désigne le compte commun sans déplacer les budgets existants. Les routes de budget, de rapprochement et de projection acceptent l'en-tête `X-Konta-Account: {id}` ; sans cet en-tête elles utilisent le compte commun s'il existe.
-- `GET /api/accounts/legacy-budget` indique si un ancien budget attend son rattachement ; `POST /api/accounts/{id}/legacy-budget` le rattache au compte choisi. Au premier démarrage, le budget existant est automatiquement rattaché au compte commun s'il existe. Les postes utilisés par des opérations d'autres comptes y sont copiés avec leurs correspondances, sans recopier les montants prévisionnels ; les affectations et libellés des opérations sont conservés. Les catégories anciennement multi-postes conservent ce mode pour les comptes existants.
+- `PUT /api/users/{id}/accounts/{accountId}/access` permet à l'administrateur de gérer l'accès d'un utilisateur à l'un de ses comptes (`None`, `Read` ou `Write`).
+- `PUT /api/accounts/{id}/common` désigne le compte par défaut (anciennement appelé compte commun), sans déplacer les budgets ni modifier les permissions existantes. Les routes de budget, de rapprochement et de projection acceptent l'en-tête `X-Konta-Account: {id}` ; sans cet en-tête elles utilisent ce compte s'il est accessible.
+- Au premier démarrage, le budget existant est automatiquement rattaché au compte commun s'il existe. Sinon, il est rattaché lorsque l'administrateur désigne un compte commun. Les postes utilisés par des opérations d'autres comptes y sont copiés avec leurs correspondances, sans recopier les montants prévisionnels ; les affectations et libellés des opérations sont conservés. Les catégories anciennement multi-postes conservent ce mode pour les comptes existants.
 - `GET /api/projection` : consulter la projection du mois courant pour le compte sélectionné, ou une réponse 404 si aucun compte n'est disponible.
 - `GET /api/annual-budgets/{year}` : consulter les postes, montants mensuels, reports prévisionnels et totaux d'une année.
 - `GET /api/categories/orphans` : lister les catégories normales sans poste rattaché, avec le nombre d'opérations et le montant.

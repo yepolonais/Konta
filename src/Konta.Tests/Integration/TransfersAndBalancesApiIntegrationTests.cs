@@ -222,17 +222,6 @@ public sealed class TransfersAndBalancesApiIntegrationTests
 
     private static StringContent JsonContent(string json) => new(json, Encoding.UTF8, "application/json");
 
-    private static WebApplicationFactory<Program> CreateFactory(TemporaryDirectory dataDirectory)
-    {
-        var databasePath = Path.Combine(dataDirectory.FullName, "test.db");
-        return new WebApplicationFactory<Program>().WithWebHostBuilder(webHost =>
-        {
-            webHost.UseSetting("Konta:DatabasePath", databasePath);
-            webHost.ConfigureAppConfiguration((_, configuration) =>
-                configuration.AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["Konta:DatabasePath"] = databasePath
-                }));
-        });
-    }
+    private static AuthenticatedApiFactory CreateFactory(TemporaryDirectory dataDirectory) =>
+        new(Path.Combine(dataDirectory.FullName, "test.db"));
 }

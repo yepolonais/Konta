@@ -1,5 +1,60 @@
 @baseUrl = http://localhost:5255
 @accountId = 00000000-0000-0000-0000-000000000001
+@csrfToken = replace-with-token-from-csrf-response
+
+### Authentication mode
+GET {{baseUrl}}/api/session/configuration
+
+### Retrieve a CSRF token (keep the returned cookie)
+GET {{baseUrl}}/api/session/csrf
+
+### Sign in (replace credentials; do not save real passwords here)
+POST {{baseUrl}}/api/session/login
+Content-Type: application/json
+X-Konta-CSRF: {{csrfToken}}
+
+{"userName":"example","password":"replace-me"}
+
+### Current session
+GET {{baseUrl}}/api/session
+
+### Change password (refresh CSRF token after signing in)
+POST {{baseUrl}}/api/session/password
+Content-Type: application/json
+X-Konta-CSRF: {{csrfToken}}
+
+{"currentPassword":"replace-me","newPassword":"replace-me-too"}
+
+### Sign out (refresh CSRF token after signing in)
+POST {{baseUrl}}/api/session/logout
+X-Konta-CSRF: {{csrfToken}}
+
+### List users (administrator only)
+GET {{baseUrl}}/api/users
+
+### Get a user (administrator only; replace the ID)
+GET {{baseUrl}}/api/users/00000000-0000-0000-0000-000000000001
+
+### Create a user (administrator only; replace the credentials)
+POST {{baseUrl}}/api/users
+Content-Type: application/json
+X-Konta-CSRF: {{csrfToken}}
+
+{"userName":"example","password":"replace-me"}
+
+### Grant read-only access to the common account
+PUT {{baseUrl}}/api/users/00000000-0000-0000-0000-000000000001/common-access
+Content-Type: application/json
+X-Konta-CSRF: {{csrfToken}}
+
+{"access":"Read"}
+
+### Grant read-only access to an account owned by the administrator
+PUT {{baseUrl}}/api/users/00000000-0000-0000-0000-000000000001/accounts/{{accountId}}/access
+Content-Type: application/json
+X-Konta-CSRF: {{csrfToken}}
+
+{"access":"Read"}
 
 ### Check whether an existing budget needs to be assigned
 GET {{baseUrl}}/api/accounts/legacy-budget

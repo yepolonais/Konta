@@ -4,29 +4,73 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Konta.Infrastructure.Persistence;
 
-public sealed class TransactionRepository(KontaDbContext dbContext) : ITransactionRepository
+public sealed class TransactionRepository : ITransactionRepository
 {
-    public Task<Transaction?> GetAsync(Guid id, CancellationToken cancellationToken) =>
-        dbContext.Transactions.FirstOrDefaultAsync(transaction => transaction.Id == id, cancellationToken);
+    private readonly KontaDbContext dbContext;
+    private readonly Guid[] readableAccountIds;
+    private readonly Guid[] writableAccountIds;
+
+    public TransactionRepository(
+        KontaDbContext dbContext,
+        IReadOnlySet<Guid> readableAccountIds,
+        IReadOnlySet<Guid> writableAccountIds)
+    {
+        if (!writableAccountIds.IsSubsetOf(readableAccountIds))
+        {
+            throw new ArgumentException("Les comptes modifiables doivent être accessibles en lecture.", nameof(writableAccountIds));
+        }
+
+        this.dbContext = dbContext;
+        this.readableAccountIds = readableAccountIds.ToArray();
+        this.writableAccountIds = writableAccountIds.ToArray();
+    }
+
+    public Task<Transaction?> GetAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var query = dbContext.Transactions.Where(transaction =>
+                transaction.AccountId.HasValue && writableAccountIds.Contains(transaction.AccountId.Value));
+
+        return query.FirstOrDefaultAsync(transaction => transaction.Id == id, cancellationToken);
+    }
 
     public async Task UpdateAsync(Transaction transaction, CancellationToken cancellationToken)
     {
+        if (!await dbContext.Transactions.AnyAsync(item => item.Id == transaction.Id
+                && item.AccountId.HasValue && writableAccountIds.Contains(item.AccountId.Value), cancellationToken))
+        {
+            throw new UnauthorizedAccessException("L'opération ne peut pas être modifiée.");
+        }
+
         dbContext.Transactions.Update(transaction);
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    public Task<Guid?> GetCategoryBudgetPostIdAsync(Guid categoryId, Guid? accountId, CancellationToken cancellationToken) =>
-        dbContext.BudgetPostCategoryMappings
+    public Task<Guid?> GetCategoryBudgetPostIdAsync(Guid categoryId, Guid? accountId, CancellationToken cancellationToken)
+    {
+        if (!accountId.HasValue || !readableAccountIds.Contains(accountId.Value))
+        {
+            throw new UnauthorizedAccessException("Le compte n'est pas accessible.");
+        }
+
+        return dbContext.BudgetPostCategoryMappings
             .Where(mapping => mapping.CategoryId == categoryId && mapping.AccountId == accountId)
             .Select(mapping => (Guid?)mapping.AnnualBudgetPostId)
             .SingleOrDefaultAsync(cancellationToken);
+    }
 
-    public async Task<IReadOnlySet<Guid>> ListAssignedBudgetPostIdsAsync(Guid accountId, CancellationToken cancellationToken) =>
-        (await dbContext.Transactions.AsNoTracking()
+    public async Task<IReadOnlySet<Guid>> ListAssignedBudgetPostIdsAsync(Guid accountId, CancellationToken cancellationToken)
+    {
+        if (!readableAccountIds.Contains(accountId))
+        {
+            throw new UnauthorizedAccessException("Le compte n'est pas accessible.");
+        }
+
+        return (await dbContext.Transactions.AsNoTracking()
             .Where(transaction => transaction.AccountId == accountId && transaction.BudgetPostId.HasValue)
             .Select(transaction => transaction.BudgetPostId!.Value)
             .Distinct()
             .ToListAsync(cancellationToken)).ToHashSet();
+    }
 
     public Task<IReadOnlyList<TransactionListItem>> ListAsync(CancellationToken cancellationToken) =>
         ListItemsAsync(dbContext.Transactions.AsNoTracking(), cancellationToken);
@@ -69,6 +113,10 @@ public sealed class TransactionRepository(KontaDbContext dbContext) : ITransacti
         IQueryable<Transaction> query,
         CancellationToken cancellationToken)
     {
+        query = query.Where(transaction =>
+            transaction.AccountId.HasValue && readableAccountIds.Contains(transaction.AccountId.Value));
+
+        var allowed = readableAccountIds;
         return await query
             .OrderByDescending(transaction => transaction.Date)
             .ThenBy(transaction => transaction.Label)
@@ -85,8 +133,12 @@ public sealed class TransactionRepository(KontaDbContext dbContext) : ITransacti
                 transaction.AccountId,
                 transaction.CategoryId,
                 dbContext.AccountTransfers.Any(transfer =>
-                    transfer.SourceTransactionId == transaction.Id
-                    || transfer.DestinationTransactionId == transaction.Id),
+                    (transfer.SourceTransactionId == transaction.Id
+                        || transfer.DestinationTransactionId == transaction.Id)
+                    && (transfer.SourceTransaction.AccountId.HasValue
+                            && allowed.Contains(transfer.SourceTransaction.AccountId.Value)
+                            && transfer.DestinationTransaction.AccountId.HasValue
+                            && allowed.Contains(transfer.DestinationTransaction.AccountId.Value))),
                 transaction.Details,
                 transaction.BudgetPostId,
                 transaction.BudgetDescription,
