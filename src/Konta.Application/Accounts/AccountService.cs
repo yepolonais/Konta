@@ -31,6 +31,24 @@ public sealed class AccountService(IAccountRepository repository) : IAccountServ
         string bankAccountNumber,
         string bankLabel,
         AccountKind kind,
+        CancellationToken cancellationToken) =>
+        await CreateCoreAsync(name, bankAccountNumber, bankLabel, kind, null, cancellationToken);
+
+    public async Task<AccountListItem> CreateOwnedAsync(
+        string name,
+        string bankAccountNumber,
+        string bankLabel,
+        AccountKind kind,
+        Guid ownerId,
+        CancellationToken cancellationToken) =>
+        await CreateCoreAsync(name, bankAccountNumber, bankLabel, kind, ownerId, cancellationToken);
+
+    private async Task<AccountListItem> CreateCoreAsync(
+        string name,
+        string bankAccountNumber,
+        string bankLabel,
+        AccountKind kind,
+        Guid? ownerId,
         CancellationToken cancellationToken)
     {
         var normalizedNumber = bankAccountNumber.Trim();
@@ -40,6 +58,10 @@ public sealed class AccountService(IAccountRepository repository) : IAccountServ
         }
 
         var account = new Account(name, normalizedNumber, bankLabel, kind);
+        if (ownerId.HasValue)
+        {
+            account.AssignOwner(ownerId.Value);
+        }
         await repository.AddAsync(account, cancellationToken);
         return ToListItem(account);
     }

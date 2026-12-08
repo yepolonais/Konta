@@ -75,6 +75,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 #account-buttons button { background: var(--paper); border: 1px solid var(--line); border-radius: 999px; color: var(--ink); max-width: 100%; min-height: 34px; overflow-wrap: anywhere; padding: 8px 12px; width: auto; }
 #account-buttons button[aria-pressed="true"] { background: var(--wine); border-color: var(--wine); color: white; }
 #account-switcher-status { color: var(--muted); font-size: 12px; }
+#account-access-note { color: var(--muted); font-size: 12px; }
 .nav { align-items: center; display: flex; flex: 1; gap: 26px; height: 100%; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .nav a { align-items: center; border-bottom: 2px solid transparent; color: var(--muted); display: flex; flex: none; font-size: 13px; font-weight: 700; height: 100%; text-decoration: none; white-space: nowrap; }
 .nav a[aria-current="page"] { border-color: var(--wine); color: var(--wine-dark); }
@@ -84,6 +85,25 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .nav a.nav-plan[aria-current="page"] .nav-plan-kicker { color: var(--wine); }
 .nav-separator { align-self: center; background: var(--line); flex: none; height: 26px; margin: 0 -4px; width: 1px; }
 .appearance-controls { align-items: center; display: flex; flex: none; }
+.session-menu-button { margin-right: 8px; white-space: nowrap; width: auto; }
+.session-page { display: grid; min-height: 100vh; place-items: center; }
+.session-panel { max-width: 420px; padding: 28px; width: 100%; }
+.session-panel h1 { font-size: 28px; margin: 24px 0; }
+.session-form { display: grid; gap: 14px; margin: 16px 0; }
+.session-form label { display: grid; gap: 6px; }
+.session-form input, .session-form select, .admin-user-row select { background: var(--field); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font: inherit; min-height: 40px; padding: 0 10px; width: 100%; }
+#session-dialog > p, #session-dialog > form, #session-dialog > #logout { margin-left: 22px; margin-right: 22px; }
+#session-dialog > #logout { margin-bottom: 22px; width: calc(100% - 44px); }
+.admin-dialog { width: 540px; }
+.admin-content { padding: 0 22px 22px; }
+.admin-content h3 { margin: 24px 0 8px; }
+.admin-content p { color: var(--muted); font-size: 13px; }
+.admin-user { border-bottom: 1px solid var(--line); padding: 12px 0; overflow-wrap: anywhere; }
+.admin-user-row { align-items: end; display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; padding: 12px 0; }
+.admin-user-row strong { align-self: center; overflow-wrap: anywhere; }
+.admin-user-row label { display: grid; font-size: 12px; gap: 6px; }
+.admin-user-row button { width: auto; }
+@media (max-width: 520px) { .admin-user-row { grid-template-columns: minmax(0, 1fr); } .admin-user-row button { width: 100%; } }
 .theme-toggle { align-items: center; background: var(--surface-accent); border: 1px solid var(--line); color: var(--wine-dark); display: inline-flex; gap: 7px; justify-content: center; min-height: 36px; padding: 0 11px; width: auto; }
 .theme-toggle:hover { background: var(--surface-subtle); color: var(--wine-dark); }
 .theme-toggle-icon { font-size: 16px; line-height: 1; }
@@ -637,9 +657,10 @@ main[data-current-page="budget"] { max-width: 1560px; }
 
 @media (max-width: 520px) {
   .import-source-fields { grid-template-columns: minmax(0, 1fr); }
-  .topbar { flex-wrap: wrap; gap: 0 20px; height: auto; min-height: 66px; padding-top: 10px; }
+  .topbar { flex-wrap: wrap; gap: 0 8px; height: auto; min-height: 66px; padding-top: 10px; }
   .brand { font-size: 18px; }
   .appearance-controls { margin-left: auto; }
+  .session-menu-button { font-size: 11px; margin-right: 4px; padding: 0 6px; }
   .nav { flex: 0 0 100%; height: 42px; order: 3; width: 100%; }
   .nav { gap: 9px; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   .nav::-webkit-scrollbar { display: none; }

@@ -28,8 +28,15 @@ public sealed class ImportsController(IImportPreviewService importPreviewService
             return validation;
         }
 
-        using var stream = file!.OpenReadStream();
-        return Ok(await importPreviewService.PreviewAsync(stream, ParseAccountMappings(accountMappings), cancellationToken));
+        try
+        {
+            using var stream = file!.OpenReadStream();
+            return Ok(await importPreviewService.PreviewAsync(stream, ParseAccountMappings(accountMappings), cancellationToken));
+        }
+        catch (InvalidImportReviewException exception)
+        {
+            return InvalidReview(exception);
+        }
     }
 
     /// <summary>Imports the valid transactions from a reviewed Société Générale CSV.</summary>
@@ -81,14 +88,7 @@ public sealed class ImportsController(IImportPreviewService importPreviewService
         }
         catch (InvalidImportReviewException exception)
         {
-            var problem = new ProblemDetails
-            {
-                Title = "Corrections d'import invalides",
-                Detail = exception.Message,
-                Status = StatusCodes.Status400BadRequest
-            };
-            problem.Extensions["errors"] = exception.Errors;
-            return BadRequest(problem);
+            return InvalidReview(exception);
         }
         catch (InvalidTransferMatchException exception)
         {
@@ -99,6 +99,18 @@ public sealed class ImportsController(IImportPreviewService importPreviewService
                 Status = StatusCodes.Status409Conflict
             });
         }
+    }
+
+    private BadRequestObjectResult InvalidReview(InvalidImportReviewException exception)
+    {
+        var problem = new ProblemDetails
+        {
+            Title = "Corrections d'import invalides",
+            Detail = exception.Message,
+            Status = StatusCodes.Status400BadRequest
+        };
+        problem.Extensions["errors"] = exception.Errors;
+        return BadRequest(problem);
     }
 
     private static bool TryParseReview(

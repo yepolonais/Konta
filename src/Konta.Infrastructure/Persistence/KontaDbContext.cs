@@ -3,16 +3,20 @@ using Konta.Domain.Accounts;
 using Konta.Domain.Transactions;
 using Konta.Domain.Budgets;
 using Konta.Domain.Transfers;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Konta.Infrastructure.Persistence;
 
-public sealed class KontaDbContext(DbContextOptions<KontaDbContext> options) : DbContext(options)
+public sealed class KontaDbContext(DbContextOptions<KontaDbContext> options)
+    : IdentityDbContext<KontaUser, IdentityRole<Guid>, Guid>(options)
 {
     public DbSet<Transaction> Transactions => Set<Transaction>();
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<CategoryRule> CategoryRules => Set<CategoryRule>();
     public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<AccountPermission> AccountPermissions => Set<AccountPermission>();
     public DbSet<AnnualBudgetPost> AnnualBudgetPosts => Set<AnnualBudgetPost>();
     public DbSet<MonthlyDisplaySection> MonthlyDisplaySections => Set<MonthlyDisplaySection>();
     public DbSet<MonthlyDisplaySectionPost> MonthlyDisplaySectionPosts => Set<MonthlyDisplaySectionPost>();
@@ -22,9 +26,11 @@ public sealed class KontaDbContext(DbContextOptions<KontaDbContext> options) : D
     public DbSet<AccountBalanceReference> AccountBalanceReferences => Set<AccountBalanceReference>();
     public DbSet<AccountTransfer> AccountTransfers => Set<AccountTransfer>();
     internal DbSet<ImportSettingsEntity> ImportSettings => Set<ImportSettingsEntity>();
+    internal DbSet<UserImportSettingsEntity> UserImportSettings => Set<UserImportSettingsEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
         modelBuilder.Entity<Transaction>(entity =>
         {
             entity.HasKey(transaction => transaction.Id);
@@ -68,6 +74,20 @@ public sealed class KontaDbContext(DbContextOptions<KontaDbContext> options) : D
             entity.Property(account => account.Kind).HasConversion<string>().HasMaxLength(16);
             entity.HasIndex(account => account.BankAccountNumber).IsUnique();
             entity.HasIndex(account => account.IsCommon).IsUnique().HasFilter("\"IsCommon\" = 1");
+            entity.HasOne<KontaUser>().WithMany().HasForeignKey(account => account.OwnerUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AccountPermission>(entity =>
+        {
+            entity.HasKey(permission => new { permission.AccountId, permission.UserId });
+            entity.Property(permission => permission.Access).HasConversion<string>().HasMaxLength(16);
+            entity.HasOne<Account>().WithMany().HasForeignKey(permission => permission.AccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<KontaUser>().WithMany().HasForeignKey(permission => permission.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.ToTable(table => table.HasCheckConstraint(
+                "CK_AccountPermissions_Access", "\"Access\" IN ('Read', 'Write')"));
         });
 
         modelBuilder.Entity<Category>(entity =>
@@ -186,6 +206,15 @@ public sealed class KontaDbContext(DbContextOptions<KontaDbContext> options) : D
             entity.HasKey(settings => settings.Id);
             entity.Property(settings => settings.BankIdentifier).HasMaxLength(100).IsRequired();
             entity.Property(settings => settings.BankUrl).HasMaxLength(2048).IsRequired();
+        });
+
+        modelBuilder.Entity<UserImportSettingsEntity>(entity =>
+        {
+            entity.HasKey(settings => settings.UserId);
+            entity.Property(settings => settings.BankIdentifier).HasMaxLength(100).IsRequired();
+            entity.Property(settings => settings.BankUrl).HasMaxLength(2048).IsRequired();
+            entity.HasOne<KontaUser>().WithOne().HasForeignKey<UserImportSettingsEntity>(settings => settings.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

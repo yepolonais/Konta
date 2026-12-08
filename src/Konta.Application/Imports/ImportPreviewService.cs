@@ -1,15 +1,49 @@
 using Konta.Application.Accounts;
+using Konta.Application.Authentication;
 using Konta.Application.CategoryRules;
 using Konta.Domain.Accounts;
 
 namespace Konta.Application.Imports;
 
-public sealed class ImportPreviewService(
-    ITransactionCsvParser parser,
-    IAccountRepository accountRepository,
-    IImportCommitRepository importCommitRepository,
-    ICategoryRuleService categoryRuleService) : IImportPreviewService
+public sealed class ImportPreviewService : IImportPreviewService
 {
+    private readonly ITransactionCsvParser parser;
+    private readonly IAccountRepository accountRepository;
+    private readonly IImportCommitRepository importCommitRepository;
+    private readonly ICategoryRuleService categoryRuleService;
+    private readonly RequestAccountAccess? accountAccess;
+
+    public ImportPreviewService(
+        ITransactionCsvParser parser,
+        IAccountRepository accountRepository,
+        IImportCommitRepository importCommitRepository,
+        ICategoryRuleService categoryRuleService)
+    {
+        this.parser = parser;
+        this.accountRepository = accountRepository;
+        this.importCommitRepository = importCommitRepository;
+        this.categoryRuleService = categoryRuleService;
+    }
+
+    private ImportPreviewService(
+        ITransactionCsvParser parser,
+        IAccountRepository accountRepository,
+        IImportCommitRepository importCommitRepository,
+        ICategoryRuleService categoryRuleService,
+        RequestAccountAccess accountAccess)
+        : this(parser, accountRepository, importCommitRepository, categoryRuleService)
+    {
+        this.accountAccess = accountAccess;
+    }
+
+    public static ImportPreviewService ForUser(
+        ITransactionCsvParser parser,
+        IAccountRepository accountRepository,
+        IImportCommitRepository importCommitRepository,
+        ICategoryRuleService categoryRuleService,
+        RequestAccountAccess accountAccess) =>
+        new(parser, accountRepository, importCommitRepository, categoryRuleService, accountAccess);
+
     public Task<ImportPreview> PreviewAsync(Stream csvStream, CancellationToken cancellationToken) =>
         PreviewAsync(csvStream, null, cancellationToken);
 
@@ -200,7 +234,10 @@ public sealed class ImportPreviewService(
 
         foreach (var account in knownAccounts)
         {
-            resolvedAccounts[account.Key] = account.Value;
+            if (accountAccess is null || (account.Value.IsActive && accountAccess.Writable.Contains(account.Value.Id)))
+            {
+                resolvedAccounts[account.Key] = account.Value;
+            }
         }
 
         foreach (var account in mappedAccounts)
@@ -219,6 +256,11 @@ public sealed class ImportPreviewService(
             if (explicitAccountId.HasValue)
             {
                 account = await accountRepository.GetAsync(explicitAccountId.Value, cancellationToken);
+                if (accountAccess is not null
+                    && (account is not { IsActive: true } || !accountAccess.Writable.Contains(account.Id)))
+                {
+                    throw new InvalidImportReviewException([$"Le compte choisi pour la ligne {transaction.RowNumber} n'est pas accessible en écriture."]);
+                }
             }
 
             if (account is null)
@@ -297,6 +339,11 @@ public sealed class ImportPreviewService(
             }
 
             var account = await accountRepository.GetAsync(accountId, cancellationToken);
+            if (accountAccess is not null
+                && (account is not { IsActive: true } || !accountAccess.Writable.Contains(account.Id)))
+            {
+                throw new InvalidImportReviewException(["Un compte choisi pour l'import n'est pas accessible en écriture."]);
+            }
             if (account is not null)
             {
                 mappedByNumber[bankAccountNumber] = account;

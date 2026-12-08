@@ -7,6 +7,7 @@ using Konta.Domain.Categories;
 using Konta.Domain.Transactions;
 using Konta.Domain.Transfers;
 using Konta.Application.Imports;
+using Konta.Application.Accounts;
 using Konta.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -33,8 +34,8 @@ public sealed class ProjectionApiIntegrationTests
         using var monthly = await client.GetAsync("/api/annual-budgets/2026/months/11");
         using var projection = await client.GetAsync("/api/projection");
 
-        Assert.Equal(HttpStatusCode.Conflict, monthly.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, projection.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, monthly.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, projection.StatusCode);
     }
 
     [Fact]
@@ -45,6 +46,8 @@ public sealed class ProjectionApiIntegrationTests
         using var client = factory.CreateClient();
         var common = new Account("Commun", "100", "Banque", AccountKind.Current);
         var personal = new Account("Personnel", "200", "Banque", AccountKind.Current);
+        common.AssignOwner(factory.AdministratorId);
+        personal.AssignOwner(factory.AdministratorId);
         var income = new AnnualBudgetPost("Alimentation du compte", AnnualBudgetPostType.Income);
         var groceries = new AnnualBudgetPost("Courses", AnnualBudgetPostType.Expense);
         var overrun = new AnnualBudgetPost("Loisirs", AnnualBudgetPostType.Expense);
@@ -102,6 +105,8 @@ public sealed class ProjectionApiIntegrationTests
         using var client = factory.CreateClient();
         var first = new Account("Commun", "100", "Banque", AccountKind.Current);
         var second = new Account("Autre", "200", "Banque", AccountKind.Current);
+        first.AssignOwner(factory.AdministratorId);
+        second.AssignOwner(factory.AdministratorId);
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<KontaDbContext>();
@@ -137,6 +142,7 @@ public sealed class ProjectionApiIntegrationTests
         using var factory = CreateFactory(directory);
         using var client = factory.CreateClient();
         var account = new Account("Commun", "100", "Banque", AccountKind.Current);
+        account.AssignOwner(factory.AdministratorId);
         var operation = new Transaction(new DateOnly(2026, 11, 20), "Paiement futur", 100m, TransactionType.Expense, accountId: account.Id);
         using (var scope = factory.Services.CreateScope())
         {
@@ -164,6 +170,8 @@ public sealed class ProjectionApiIntegrationTests
         using var client = factory.CreateClient();
         var common = new Account("Commun", "100", "Banque", AccountKind.Current);
         var personal = new Account("Personnel", "200", "Banque", AccountKind.Current);
+        common.AssignOwner(factory.AdministratorId);
+        personal.AssignOwner(factory.AdministratorId);
         var category = new Category("Virements");
         category.EnableMultiPost();
         var post = new AnnualBudgetPost("Apport", AnnualBudgetPostType.Income);
@@ -200,6 +208,8 @@ public sealed class ProjectionApiIntegrationTests
         using var second = factory.CreateClient();
         var common = new Account("Commun", "100", "Banque", AccountKind.Current);
         var personal = new Account("Personnel", "200", "Banque", AccountKind.Current);
+        common.AssignOwner(factory.AdministratorId);
+        personal.AssignOwner(factory.AdministratorId);
         var category = new Category("Courses");
         var firstOperation = new Transaction(new DateOnly(2026, 11, 3), "Courses commun", 30m, TransactionType.Expense, categoryId: category.Id, accountId: common.Id);
         var secondOperation = new Transaction(new DateOnly(2026, 11, 4), "Courses personnel", 12m, TransactionType.Expense, categoryId: category.Id, accountId: personal.Id);
@@ -228,7 +238,8 @@ public sealed class ProjectionApiIntegrationTests
         secondMapping.EnsureSuccessStatusCode();
         using (var scope = factory.Services.CreateScope())
         {
-            var imports = scope.ServiceProvider.GetRequiredService<IImportCommitRepository>();
+            var imports = new ImportCommitRepository(scope.ServiceProvider.GetRequiredService<KontaDbContext>(),
+                new HashSet<Guid> { common.Id, personal.Id });
             await imports.SaveAsync([
                 new ImportedTransaction(1, new DateOnly(2026, 11, 5), new DateOnly(2026, 11, 5), "100", "Commun",
                     "Courses importées", "Courses importées", category.Name, 7m, TransactionType.Expense, false, common.Id, Fingerprint: "first"),
@@ -271,6 +282,8 @@ public sealed class ProjectionApiIntegrationTests
         using var client = factory.CreateClient();
         var first = new Account("Commun", "100", "Banque", AccountKind.Current);
         var second = new Account("Personnel", "200", "Banque", AccountKind.Current);
+        first.AssignOwner(factory.AdministratorId);
+        second.AssignOwner(factory.AdministratorId);
         var category = new Category("Divers");
         category.EnableMultiPost();
         var foreignPost = new AnnualBudgetPost("Commun", AnnualBudgetPostType.Expense, accountId: first.Id);
@@ -299,6 +312,8 @@ public sealed class ProjectionApiIntegrationTests
         using var client = factory.CreateClient();
         var common = new Account("Commun", "100", "Banque", AccountKind.Current);
         var personal = new Account("Personnel", "200", "Banque", AccountKind.Current);
+        common.AssignOwner(factory.AdministratorId);
+        personal.AssignOwner(factory.AdministratorId);
         var category = new Category("Courses");
         var original = new AnnualBudgetPost("Alimentation", AnnualBudgetPostType.Expense);
         original.MonthlyAmounts.Add(new BudgetMonthlyAmount(original.Id, 2026, 11, 500m));
@@ -315,14 +330,15 @@ public sealed class ProjectionApiIntegrationTests
             await db.SaveChangesAsync();
         }
 
-        Assert.True(await client.GetFromJsonAsync<bool>("/api/accounts/legacy-budget"));
+        using var migrationScope = factory.Services.CreateScope();
+        var migration = migrationScope.ServiceProvider.GetRequiredService<ILegacyBudgetMigration>();
+        Assert.True(await migration.HasPendingAsync(CancellationToken.None));
         client.DefaultRequestHeaders.Add("X-Konta-Account", common.Id.ToString());
         using var blocked = await client.GetAsync("/api/annual-budgets/2026");
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
         client.DefaultRequestHeaders.Remove("X-Konta-Account");
-        using var claim = await client.PostAsync($"/api/accounts/{common.Id}/legacy-budget", null);
-        claim.EnsureSuccessStatusCode();
-        Assert.False(await client.GetFromJsonAsync<bool>("/api/accounts/legacy-budget"));
+        await migration.ClaimAsync(common.Id, CancellationToken.None);
+        Assert.False(await migration.HasPendingAsync(CancellationToken.None));
         using var scopeAfter = factory.Services.CreateScope();
         var saved = scopeAfter.ServiceProvider.GetRequiredService<KontaDbContext>();
         var posts = saved.AnnualBudgetPosts.ToArray();
@@ -359,7 +375,9 @@ public sealed class ProjectionApiIntegrationTests
 
         using var factory = CreateFactory(directory);
         using var client = factory.CreateClient();
-        Assert.False(await client.GetFromJsonAsync<bool>("/api/accounts/legacy-budget"));
+        using (var migrationScope = factory.Services.CreateScope())
+            Assert.False(await migrationScope.ServiceProvider.GetRequiredService<ILegacyBudgetMigration>()
+                .HasPendingAsync(CancellationToken.None));
         client.DefaultRequestHeaders.Add("X-Konta-Account", personalId.ToString());
         using var budget = JsonDocument.Parse(await client.GetStringAsync("/api/annual-budgets/2026"));
         var copyId = Assert.Single(budget.RootElement.GetProperty("posts").EnumerateArray()).GetProperty("id").GetGuid();
@@ -413,9 +431,12 @@ public sealed class ProjectionApiIntegrationTests
 
         using var factory = CreateFactory(directory);
         using var client = factory.CreateClient();
-        Assert.True(await client.GetFromJsonAsync<bool>("/api/accounts/legacy-budget"));
-        using var claim = await client.PostAsync($"/api/accounts/{firstId}/legacy-budget", null);
-        claim.EnsureSuccessStatusCode();
+        using (var migrationScope = factory.Services.CreateScope())
+        {
+            var migration = migrationScope.ServiceProvider.GetRequiredService<ILegacyBudgetMigration>();
+            Assert.True(await migration.HasPendingAsync(CancellationToken.None));
+            await migration.ClaimAsync(firstId, CancellationToken.None);
+        }
 
         using var scope = factory.Services.CreateScope();
         var saved = scope.ServiceProvider.GetRequiredService<KontaDbContext>();
@@ -482,6 +503,7 @@ public sealed class ProjectionApiIntegrationTests
         using var factory = CreateFactory(directory);
         using var client = factory.CreateClient();
         var account = new Account("Compte", "100", "Banque", AccountKind.Current);
+        account.AssignOwner(factory.AdministratorId);
         var existing = new AnnualBudgetPost("Existant", AnnualBudgetPostType.Expense, accountId: account.Id);
         var legacy = new AnnualBudgetPost("Ancien", AnnualBudgetPostType.Expense);
         using (var scope = factory.Services.CreateScope())
@@ -500,19 +522,8 @@ public sealed class ProjectionApiIntegrationTests
         Assert.Null((await saved.AnnualBudgetPosts.SingleAsync(post => post.Id == legacy.Id)).AccountId);
     }
 
-    private static WebApplicationFactory<Program> CreateFactory(TemporaryDirectory directory) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
-        {
-            var path = Path.Combine(directory.Path, "test.db");
-            builder.UseSetting("Konta:DatabasePath", path);
-            builder.ConfigureAppConfiguration((_, configuration) =>
-                configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Konta:DatabasePath"] = path }));
-            builder.ConfigureServices(services =>
-            {
-                services.RemoveAll<TimeProvider>();
-                services.AddSingleton<TimeProvider>(new FixedTimeProvider());
-            });
-        });
+    private static AuthenticatedApiFactory CreateFactory(TemporaryDirectory directory) =>
+        new(Path.Combine(directory.Path, "test.db"), createCommonAccount: false, new FixedTimeProvider());
 
     private sealed class FixedTimeProvider : TimeProvider
     {

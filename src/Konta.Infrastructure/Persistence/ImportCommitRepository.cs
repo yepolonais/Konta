@@ -6,12 +6,22 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Konta.Infrastructure.Persistence;
 
-public sealed class ImportCommitRepository(KontaDbContext dbContext) : IImportCommitRepository
+public sealed class ImportCommitRepository : IImportCommitRepository
 {
+    private readonly KontaDbContext dbContext;
+    private readonly Guid[] writableAccountIds;
+
+    public ImportCommitRepository(KontaDbContext dbContext, IReadOnlySet<Guid> writableAccountIds)
+    {
+        this.dbContext = dbContext;
+        this.writableAccountIds = writableAccountIds.ToArray();
+    }
+
     public async Task<IReadOnlySet<int>> FindDuplicateRowNumbersAsync(
         IReadOnlyList<ImportedTransaction> transactions,
         CancellationToken cancellationToken)
     {
+        EnsureWritableAccounts(transactions);
         var importRows = transactions
             .Where(transaction => transaction.AccountId.HasValue && transaction.Fingerprint is not null)
             .ToArray();
@@ -39,9 +49,14 @@ public sealed class ImportCommitRepository(KontaDbContext dbContext) : IImportCo
         TransactionType type,
         CancellationToken cancellationToken)
     {
+        if (!writableAccountIds.Contains(accountId))
+        {
+            throw new InvalidImportReviewException(["Le compte choisi pour l'import n'est pas accessible en écriture."]);
+        }
+
         var startDate = date.AddDays(-3);
         var endDate = date.AddDays(3);
-        var candidates = await dbContext.Transactions
+        var query = dbContext.Transactions
             .AsNoTracking()
             .Where(transaction => transaction.AccountId != accountId
                 && transaction.AccountId.HasValue
@@ -51,7 +66,10 @@ public sealed class ImportCommitRepository(KontaDbContext dbContext) : IImportCo
                 && transaction.Date <= endDate
                 && !dbContext.AccountTransfers.Any(transfer =>
                     transfer.SourceTransactionId == transaction.Id
-                    || transfer.DestinationTransactionId == transaction.Id))
+                    || transfer.DestinationTransactionId == transaction.Id));
+        query = query.Where(transaction => writableAccountIds.Contains(transaction.AccountId!.Value));
+
+        var candidates = await query
             .Select(transaction => new
             {
                 transaction.Id,
@@ -85,6 +103,7 @@ public sealed class ImportCommitRepository(KontaDbContext dbContext) : IImportCo
         IReadOnlyList<ImportedTransaction> transactions,
         CancellationToken cancellationToken)
     {
+        EnsureWritableAccounts(transactions);
         var importRows = transactions
             .Where(transaction => transaction.AccountId.HasValue && transaction.Fingerprint is not null)
             .ToArray();
@@ -150,7 +169,9 @@ public sealed class ImportCommitRepository(KontaDbContext dbContext) : IImportCo
             if (confirmation.TransactionId.HasValue)
             {
                 counterpart = await dbContext.Transactions
-                    .FirstOrDefaultAsync(item => item.Id == confirmation.TransactionId.Value, cancellationToken);
+                    .FirstOrDefaultAsync(item => item.Id == confirmation.TransactionId.Value
+                        && item.AccountId.HasValue && writableAccountIds.Contains(item.AccountId.Value),
+                        cancellationToken);
             }
             else if (confirmation.RowNumber.HasValue
                 && importedTransactions.TryGetValue(confirmation.RowNumber.Value, out var importedCounterpart))
@@ -202,6 +223,15 @@ public sealed class ImportCommitRepository(KontaDbContext dbContext) : IImportCo
         await databaseTransaction.CommitAsync(cancellationToken);
 
         return (newTransactions.Count, importRows.Length - newTransactions.Count);
+    }
+
+    private void EnsureWritableAccounts(IReadOnlyList<ImportedTransaction> transactions)
+    {
+        if (transactions.Any(transaction =>
+            transaction.AccountId.HasValue && !writableAccountIds.Contains(transaction.AccountId.Value)))
+        {
+            throw new InvalidImportReviewException(["Un compte choisi pour l'import n'est pas accessible en écriture."]);
+        }
     }
 
     private static bool AreTransferCounterparts(Transaction first, Transaction second) =>
